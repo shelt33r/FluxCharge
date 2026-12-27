@@ -1,0 +1,261 @@
+package dev.shelt33r.fluxcharge.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val Context.fluxChargeDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "fluxcharge_settings"
+)
+
+class FluxChargePreferencesRepository(private val context: Context) {
+
+    val settingsFlow: Flow<FluxChargeSettings> = context.fluxChargeDataStore.data.map { prefs ->
+        val stopLimit = (prefs[KEY_STOP_LIMIT] ?: 80).coerceIn(30, 100)
+        val resumeLimit = (prefs[KEY_RESUME_LIMIT] ?: 75).coerceIn(10, (stopLimit - 1).coerceAtLeast(10))
+        FluxChargeSettings(
+            language = AppLanguage.fromCode(prefs[KEY_LANGUAGE]),
+            fontOption = TemplateFontOption.fromId(prefs[KEY_FONT_OPTION]),
+            oledModeEnabled = prefs[KEY_OLED_MODE] ?: false,
+            staticBackdropEnabled = prefs[KEY_STATIC_BACKDROP] ?: true,
+            backdropSeedIndex = (prefs[KEY_BACKDROP_SEED] ?: 0).coerceIn(0, 3),
+            chargeLimiterEnabled = prefs[KEY_CHARGE_LIMITER_ENABLED] ?: true,
+            stopLimitPercent = stopLimit,
+            resumeHysteresisPercent = resumeLimit,
+            manualBypassEnabled = prefs[KEY_MANUAL_BYPASS] ?: false,
+            gameBypassEnabled = prefs[KEY_GAME_BYPASS_ENABLED] ?: true,
+            gamePackages = prefs[KEY_GAME_PACKAGES] ?: emptySet(),
+            thermalBypassEnabled = prefs[KEY_THERMAL_BYPASS_ENABLED] ?: true,
+            thermalBypassThresholdC = (prefs[KEY_THERMAL_THRESHOLD] ?: 40f).coerceIn(32f, 52f),
+            currentLimiterEnabled = prefs[KEY_CURRENT_LIMITER_ENABLED] ?: false,
+            maxChargeCurrentMa = (prefs[KEY_MAX_CURRENT_MA] ?: 1000).coerceIn(300, 5000),
+            smartAlarmSyncEnabled = prefs[KEY_SMART_ALARM_ENABLED] ?: false,
+            alarmTopUpLeadMinutes = (prefs[KEY_ALARM_LEAD_MIN] ?: 25).coerceIn(10, 60),
+            alarmHoldPercent = (prefs[KEY_ALARM_HOLD_PERCENT] ?: 80).coerceIn(50, 95)
+        )
+    }
+
+    val cycleHistoryFlow: Flow<List<CycleHistoryEntry>> = context.fluxChargeDataStore.data.map { prefs ->
+        parseCycleHistory(prefs[KEY_CYCLE_HISTORY_JSON])
+    }
+
+    val lastWatchdogResetMsFlow: Flow<Long> = context.fluxChargeDataStore.data.map { prefs ->
+        prefs[KEY_LAST_WATCHDOG_RESET_MS] ?: 0L
+    }
+
+    suspend fun setLanguage(language: AppLanguage) {
+        context.fluxChargeDataStore.edit { it[KEY_LANGUAGE] = language.code }
+    }
+
+    suspend fun setFontOption(fontOption: TemplateFontOption) {
+        context.fluxChargeDataStore.edit { it[KEY_FONT_OPTION] = fontOption.id }
+    }
+
+    suspend fun setOledModeEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_OLED_MODE] = enabled }
+    }
+
+    suspend fun setStaticBackdropEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_STATIC_BACKDROP] = enabled }
+    }
+
+    suspend fun setBackdropSeedIndex(index: Int) {
+        context.fluxChargeDataStore.edit { it[KEY_BACKDROP_SEED] = index.coerceIn(0, 3) }
+    }
+
+    suspend fun setChargeLimiterEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_CHARGE_LIMITER_ENABLED] = enabled }
+    }
+
+    suspend fun setStopAndResumeLimits(stopPercent: Int, resumePercent: Int) {
+        val stop = stopPercent.coerceIn(30, 100)
+        val resume = resumePercent.coerceIn(10, (stop - 1).coerceAtLeast(10))
+        context.fluxChargeDataStore.edit {
+            it[KEY_STOP_LIMIT] = stop
+            it[KEY_RESUME_LIMIT] = resume
+        }
+    }
+
+    suspend fun setManualBypassEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_MANUAL_BYPASS] = enabled }
+    }
+
+    suspend fun setGameBypassEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_GAME_BYPASS_ENABLED] = enabled }
+    }
+
+    suspend fun addGamePackage(pkg: String) {
+        val cleaned = pkg.trim()
+        if (cleaned.isEmpty()) return
+        context.fluxChargeDataStore.edit { prefs ->
+            val current = prefs[KEY_GAME_PACKAGES] ?: emptySet()
+            prefs[KEY_GAME_PACKAGES] = current + cleaned
+        }
+    }
+
+    suspend fun removeGamePackage(pkg: String) {
+        context.fluxChargeDataStore.edit { prefs ->
+            val current = prefs[KEY_GAME_PACKAGES] ?: emptySet()
+            prefs[KEY_GAME_PACKAGES] = current - pkg
+        }
+    }
+
+    suspend fun setThermalBypassEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_THERMAL_BYPASS_ENABLED] = enabled }
+    }
+
+    suspend fun setThermalBypassThresholdC(tempC: Float) {
+        context.fluxChargeDataStore.edit { it[KEY_THERMAL_THRESHOLD] = tempC.coerceIn(32f, 52f) }
+    }
+
+    suspend fun setCurrentLimiterEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_CURRENT_LIMITER_ENABLED] = enabled }
+    }
+
+    suspend fun setMaxChargeCurrentMa(ma: Int) {
+        context.fluxChargeDataStore.edit { it[KEY_MAX_CURRENT_MA] = ma.coerceIn(300, 5000) }
+    }
+
+    suspend fun setSmartAlarmSyncEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_SMART_ALARM_ENABLED] = enabled }
+    }
+
+    suspend fun setAlarmTopUpLeadMinutes(minutes: Int) {
+        context.fluxChargeDataStore.edit { it[KEY_ALARM_LEAD_MIN] = minutes.coerceIn(10, 60) }
+    }
+
+    suspend fun setAlarmHoldPercent(percent: Int) {
+        context.fluxChargeDataStore.edit { it[KEY_ALARM_HOLD_PERCENT] = percent.coerceIn(50, 95) }
+    }
+
+    suspend fun recordWatchdogReset(timestampMs: Long) {
+        context.fluxChargeDataStore.edit { it[KEY_LAST_WATCHDOG_RESET_MS] = timestampMs }
+    }
+
+    suspend fun appendCycleHistory(entry: CycleHistoryEntry) {
+        context.fluxChargeDataStore.edit { prefs ->
+            val current = parseCycleHistory(prefs[KEY_CYCLE_HISTORY_JSON]).toMutableList()
+            current.add(0, entry)
+            val trimmed = current.take(MAX_HISTORY_ENTRIES)
+            prefs[KEY_CYCLE_HISTORY_JSON] = serializeCycleHistory(trimmed)
+        }
+    }
+
+    suspend fun clearCycleHistory() {
+        context.fluxChargeDataStore.edit { it.remove(KEY_CYCLE_HISTORY_JSON) }
+    }
+
+    suspend fun applyImportedSettings(settings: FluxChargeSettings) {
+        val stop = settings.stopLimitPercent.coerceIn(30, 100)
+        val resume = settings.resumeHysteresisPercent.coerceIn(10, (stop - 1).coerceAtLeast(10))
+        context.fluxChargeDataStore.edit { prefs ->
+            prefs[KEY_LANGUAGE] = settings.language.code
+            prefs[KEY_FONT_OPTION] = settings.fontOption.id
+            prefs[KEY_OLED_MODE] = settings.oledModeEnabled
+            prefs[KEY_STATIC_BACKDROP] = settings.staticBackdropEnabled
+            prefs[KEY_BACKDROP_SEED] = settings.backdropSeedIndex.coerceIn(0, 3)
+            prefs[KEY_CHARGE_LIMITER_ENABLED] = settings.chargeLimiterEnabled
+            prefs[KEY_STOP_LIMIT] = stop
+            prefs[KEY_RESUME_LIMIT] = resume
+            prefs[KEY_MANUAL_BYPASS] = settings.manualBypassEnabled
+            prefs[KEY_GAME_BYPASS_ENABLED] = settings.gameBypassEnabled
+            prefs[KEY_GAME_PACKAGES] = settings.gamePackages
+            prefs[KEY_THERMAL_BYPASS_ENABLED] = settings.thermalBypassEnabled
+            prefs[KEY_THERMAL_THRESHOLD] = settings.thermalBypassThresholdC.coerceIn(32f, 52f)
+            prefs[KEY_CURRENT_LIMITER_ENABLED] = settings.currentLimiterEnabled
+            prefs[KEY_MAX_CURRENT_MA] = settings.maxChargeCurrentMa.coerceIn(300, 5000)
+            prefs[KEY_SMART_ALARM_ENABLED] = settings.smartAlarmSyncEnabled
+            prefs[KEY_ALARM_LEAD_MIN] = settings.alarmTopUpLeadMinutes.coerceIn(10, 60)
+            prefs[KEY_ALARM_HOLD_PERCENT] = settings.alarmHoldPercent.coerceIn(50, 95)
+        }
+    }
+
+    private fun parseCycleHistory(raw: String?): List<CycleHistoryEntry> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    add(
+                        CycleHistoryEntry(
+                            timestampMs = obj.optLong("timestampMs", 0L),
+                            cycleCount = if (obj.has("cycleCount") && !obj.isNull("cycleCount")) {
+                                obj.optInt("cycleCount")
+                            } else {
+                                null
+                            },
+                            healthPercent = if (obj.has("healthPercent") && !obj.isNull("healthPercent")) {
+                                obj.optDouble("healthPercent").toFloat()
+                            } else {
+                                null
+                            },
+                            chargeFullMah = if (obj.has("chargeFullMah") && !obj.isNull("chargeFullMah")) {
+                                obj.optInt("chargeFullMah")
+                            } else {
+                                null
+                            },
+                            peakTempC = obj.optDouble("peakTempC", 0.0).toFloat()
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun serializeCycleHistory(entries: List<CycleHistoryEntry>): String {
+        val arr = JSONArray()
+        for (entry in entries) {
+            val obj = JSONObject()
+            obj.put("timestampMs", entry.timestampMs)
+            obj.put("cycleCount", entry.cycleCount ?: JSONObject.NULL)
+            obj.put("healthPercent", entry.healthPercent?.toDouble() ?: JSONObject.NULL)
+            obj.put("chargeFullMah", entry.chargeFullMah ?: JSONObject.NULL)
+            obj.put("peakTempC", entry.peakTempC.toDouble())
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    private companion object {
+        const val MAX_HISTORY_ENTRIES = 60
+
+        val KEY_LANGUAGE = stringPreferencesKey("language")
+        val KEY_FONT_OPTION = stringPreferencesKey("font_option")
+        val KEY_OLED_MODE = booleanPreferencesKey("oled_mode_enabled")
+        val KEY_STATIC_BACKDROP = booleanPreferencesKey("static_backdrop_enabled")
+        val KEY_BACKDROP_SEED = intPreferencesKey("backdrop_seed_index")
+
+        val KEY_CHARGE_LIMITER_ENABLED = booleanPreferencesKey("charge_limiter_enabled")
+        val KEY_STOP_LIMIT = intPreferencesKey("stop_limit_percent")
+        val KEY_RESUME_LIMIT = intPreferencesKey("resume_hysteresis_percent")
+
+        val KEY_MANUAL_BYPASS = booleanPreferencesKey("manual_bypass_enabled")
+        val KEY_GAME_BYPASS_ENABLED = booleanPreferencesKey("game_bypass_enabled")
+        val KEY_GAME_PACKAGES = stringSetPreferencesKey("game_packages")
+        val KEY_THERMAL_BYPASS_ENABLED = booleanPreferencesKey("thermal_bypass_enabled")
+        val KEY_THERMAL_THRESHOLD = floatPreferencesKey("thermal_bypass_threshold_c")
+
+        val KEY_CURRENT_LIMITER_ENABLED = booleanPreferencesKey("current_limiter_enabled")
+        val KEY_MAX_CURRENT_MA = intPreferencesKey("max_charge_current_ma")
+
+        val KEY_SMART_ALARM_ENABLED = booleanPreferencesKey("smart_alarm_sync_enabled")
+        val KEY_ALARM_LEAD_MIN = intPreferencesKey("alarm_top_up_lead_minutes")
+        val KEY_ALARM_HOLD_PERCENT = intPreferencesKey("alarm_hold_percent")
+
+        val KEY_CYCLE_HISTORY_JSON = stringPreferencesKey("cycle_history_json")
+        val KEY_LAST_WATCHDOG_RESET_MS = longPreferencesKey("last_watchdog_reset_ms")
+    }
+}

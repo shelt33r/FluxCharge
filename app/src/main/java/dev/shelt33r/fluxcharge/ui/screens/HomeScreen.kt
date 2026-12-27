@@ -1,0 +1,589 @@
+package dev.shelt33r.fluxcharge.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import dev.shelt33r.fluxcharge.ui.icons.AppIcons
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.shelt33r.fluxcharge.R
+import dev.shelt33r.fluxcharge.data.FluxChargeSettings
+import dev.shelt33r.fluxcharge.domain.ChargeAction
+import dev.shelt33r.fluxcharge.domain.ChargeDecision
+import dev.shelt33r.fluxcharge.system.BatteryTelemetry
+import dev.shelt33r.fluxcharge.system.TrackerBackend
+import dev.shelt33r.fluxcharge.ui.components.CapsuleBadge
+import dev.shelt33r.fluxcharge.ui.components.SectionHeader
+import dev.shelt33r.fluxcharge.ui.components.SoftCard
+import dev.shelt33r.fluxcharge.ui.theme.TemplateTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HomeScreen(
+    telemetry: BatteryTelemetry,
+    settings: FluxChargeSettings,
+    activeDecision: ChargeDecision,
+    trackerRunning: Boolean,
+    trackerBackend: TrackerBackend,
+    foregroundPackage: String?,
+    lastWatchdogResetMs: Long,
+    lastControlLog: String,
+    onToggleChargeLimiter: (Boolean) -> Unit,
+    onChangeLimits: (Int, Int) -> Unit,
+    onToggleManualBypass: (Boolean) -> Unit,
+    onToggleGameBypass: (Boolean) -> Unit,
+    onToggleTracker: () -> Unit,
+    onAddGamePackage: (String) -> Unit,
+    onRemoveGamePackage: (String) -> Unit,
+    onToggleThermalBypass: (Boolean) -> Unit,
+    onChangeThermalThreshold: (Float) -> Unit,
+    onToggleCurrentLimiter: (Boolean) -> Unit,
+    onChangeMaxCurrent: (Int) -> Unit,
+    onEmergencyReset: () -> Unit,
+    contentPadding: PaddingValues
+) {
+    var gamePkgInput by rememberSaveable { mutableStateOf("") }
+
+    val actionLabelRes = when (activeDecision.action) {
+        ChargeAction.NORMAL_CHARGE -> R.string.action_normal
+        ChargeAction.PAUSE_CHARGE_LIMIT -> R.string.action_pause_limit
+        ChargeAction.BYPASS_MANUAL -> R.string.action_bypass_manual
+        ChargeAction.BYPASS_GAME -> R.string.action_bypass_game
+        ChargeAction.BYPASS_THERMAL -> R.string.action_bypass_thermal
+        ChargeAction.ALARM_HOLD -> R.string.action_alarm_hold
+        ChargeAction.ALARM_TOP_UP -> R.string.action_alarm_top_up
+    }
+
+    val statusColor = when {
+        activeDecision.enableBypass -> TemplateTheme.StatusAmber
+        !activeDecision.allowCharging -> TemplateTheme.Accent
+        telemetry.isPluggedIn -> TemplateTheme.StatusGreen
+        else -> TemplateTheme.SecondaryText
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Live Telemetry Card
+        item {
+            SoftCard {
+                SectionHeader(
+                    title = stringResource(R.string.section_telemetry),
+                    trailing = {
+                        CapsuleBadge(
+                            text = stringResource(actionLabelRes),
+                            dotColor = statusColor,
+                            contentColor = TemplateTheme.PrimaryText
+                        )
+                    }
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Text(
+                        text = "${telemetry.levelPercent}%",
+                        style = TemplateTheme.TechMonoStyle.copy(
+                            fontSize = 42.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TemplateTheme.PrimaryText
+                        )
+                    )
+                    Text(
+                        text = stringResource(
+                            if (telemetry.isPluggedIn) R.string.status_plugged else R.string.status_unplugged
+                        ),
+                        style = TemplateTheme.CardSubtitleStyle
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { (telemetry.levelPercent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = statusColor,
+                    trackColor = TemplateTheme.PillBackground
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MetricTile(
+                        label = stringResource(R.string.metric_current),
+                        value = "${telemetry.currentMa} ${stringResource(R.string.unit_ma)}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricTile(
+                        label = stringResource(R.string.metric_voltage),
+                        value = "${telemetry.voltageMv} ${stringResource(R.string.unit_mv)}",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MetricTile(
+                        label = stringResource(R.string.metric_power),
+                        value = "${String.format(Locale.US, "%.2f", telemetry.powerWatts)} ${stringResource(R.string.unit_w)}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricTile(
+                        label = stringResource(R.string.metric_temp),
+                        value = "${String.format(Locale.US, "%.1f", telemetry.temperatureC)} ${stringResource(R.string.unit_c)}",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (lastControlLog.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = lastControlLog,
+                        style = TemplateTheme.TechMonoStyle.copy(
+                            fontSize = 11.sp,
+                            color = TemplateTheme.TertiaryText
+                        )
+                    )
+                }
+            }
+        }
+
+        // Charge Limiter Card
+        item {
+            SoftCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.section_charge_limiter),
+                            style = TemplateTheme.SectionTitleStyle
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.charge_limiter_desc),
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.chargeLimiterEnabled,
+                        onCheckedChange = onToggleChargeLimiter,
+                        colors = switchColors()
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.stop_limit_label, settings.stopLimitPercent),
+                    style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.PrimaryText)
+                )
+                Slider(
+                    value = settings.stopLimitPercent.toFloat(),
+                    onValueChange = { v ->
+                        val stop = v.roundToInt()
+                        val resume = settings.resumeHysteresisPercent.coerceAtMost(stop - 1)
+                        onChangeLimits(stop, resume)
+                    },
+                    valueRange = 40f..100f,
+                    steps = 59,
+                    enabled = settings.chargeLimiterEnabled,
+                    colors = sliderColors()
+                )
+
+                Text(
+                    text = stringResource(R.string.resume_limit_label, settings.resumeHysteresisPercent),
+                    style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.SecondaryText)
+                )
+                val maxResume = (settings.stopLimitPercent - 1).coerceAtLeast(25).toFloat()
+                Slider(
+                    value = settings.resumeHysteresisPercent.toFloat().coerceAtMost(maxResume),
+                    onValueChange = { v ->
+                        onChangeLimits(settings.stopLimitPercent, v.roundToInt())
+                    },
+                    valueRange = 20f..maxResume,
+                    enabled = settings.chargeLimiterEnabled,
+                    colors = sliderColors()
+                )
+            }
+        }
+
+        // Bypass Charging Card
+        item {
+            SoftCard {
+                SectionHeader(title = stringResource(R.string.section_bypass))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Manual Bypass
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.bypass_manual_title),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TemplateTheme.PrimaryText
+                        )
+                        Text(
+                            text = stringResource(R.string.bypass_manual_desc),
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.manualBypassEnabled,
+                        onCheckedChange = onToggleManualBypass,
+                        colors = switchColors()
+                    )
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = TemplateTheme.DividerColor
+                )
+
+                // Game Bypass
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.bypass_game_title),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TemplateTheme.PrimaryText
+                        )
+                        Text(
+                            text = stringResource(R.string.bypass_game_desc),
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.gameBypassEnabled,
+                        onCheckedChange = onToggleGameBypass,
+                        colors = switchColors()
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.tracker_active_label,
+                            stringResource(trackerBackend.labelRes)
+                        ),
+                        style = TemplateTheme.TechMonoStyle.copy(
+                            color = TemplateTheme.SecondaryText
+                        )
+                    )
+                    OutlinedButton(onClick = onToggleTracker) {
+                        Text(
+                            text = stringResource(
+                                if (trackerRunning) R.string.btn_stop_tracker else R.string.btn_start_tracker
+                            ),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                if (!foregroundPackage.isNullOrBlank()) {
+                    Text(
+                        text = foregroundPackage,
+                        style = TemplateTheme.TechMonoStyle.copy(
+                            fontSize = 11.sp,
+                            color = TemplateTheme.TertiaryText
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = gamePkgInput,
+                        onValueChange = { gamePkgInput = it },
+                        placeholder = { Text(stringResource(R.string.game_package_hint), fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (gamePkgInput.isNotBlank()) {
+                                onAddGamePackage(gamePkgInput)
+                                gamePkgInput = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = TemplateTheme.Accent)
+                    ) {
+                        Text(stringResource(R.string.btn_add), fontSize = 12.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                if (settings.gamePackages.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.game_packages_empty),
+                        style = TemplateTheme.CardSubtitleStyle
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        settings.gamePackages.sorted().forEach { pkg ->
+                            InputChip(
+                                selected = pkg == foregroundPackage,
+                                onClick = { onRemoveGamePackage(pkg) },
+                                label = { Text(pkg, fontSize = 11.sp) },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = TemplateTheme.DividerColor
+                )
+
+                // Thermal Bypass
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.bypass_thermal_title),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TemplateTheme.PrimaryText
+                        )
+                        Text(
+                            text = stringResource(R.string.bypass_thermal_desc),
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.thermalBypassEnabled,
+                        onCheckedChange = onToggleThermalBypass,
+                        colors = switchColors()
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.thermal_threshold_label, settings.thermalBypassThresholdC),
+                    style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.PrimaryText)
+                )
+                Slider(
+                    value = settings.thermalBypassThresholdC,
+                    onValueChange = { onChangeThermalThreshold((it * 2f).roundToInt() / 2f) },
+                    valueRange = 34f..50f,
+                    enabled = settings.thermalBypassEnabled,
+                    colors = sliderColors()
+                )
+            }
+        }
+
+        // Current Limiter Card
+        item {
+            SoftCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.section_current_limiter),
+                            style = TemplateTheme.SectionTitleStyle
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.current_limiter_desc),
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.currentLimiterEnabled,
+                        onCheckedChange = onToggleCurrentLimiter,
+                        colors = switchColors()
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.max_current_label, settings.maxChargeCurrentMa),
+                    style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.PrimaryText)
+                )
+                Slider(
+                    value = settings.maxChargeCurrentMa.toFloat(),
+                    onValueChange = { v ->
+                        val stepped = ((v / 100f).roundToInt() * 100).coerceIn(300, 5000)
+                        onChangeMaxCurrent(stepped)
+                    },
+                    valueRange = 300f..5000f,
+                    enabled = settings.currentLimiterEnabled,
+                    colors = sliderColors()
+                )
+            }
+        }
+
+        // Safety Watchdog Emergency Reset Card
+        item {
+            SoftCard {
+                SectionHeader(title = stringResource(R.string.section_watchdog))
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.watchdog_desc),
+                    style = TemplateTheme.CardSubtitleStyle
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                val lastResetText = if (lastWatchdogResetMs > 0L) {
+                    SimpleDateFormat("dd.MM HH:mm:ss", Locale.getDefault()).format(Date(lastWatchdogResetMs))
+                } else {
+                    stringResource(R.string.watchdog_never)
+                }
+                Text(
+                    text = stringResource(R.string.watchdog_last_reset, lastResetText),
+                    style = TemplateTheme.TechMonoStyle.copy(
+                        fontSize = 11.sp,
+                        color = TemplateTheme.TertiaryText
+                    )
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onEmergencyReset,
+                    colors = ButtonDefaults.buttonColors(containerColor = TemplateTheme.Accent),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = AppIcons.WarningAmber,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.btn_emergency_reset))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(TemplateTheme.ElevatedSurface)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Column {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                color = TemplateTheme.SecondaryText
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = value,
+                style = TemplateTheme.TechMonoStyle.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TemplateTheme.PrimaryText
+                )
+            )
+        }
+    }
+}
+
+@Composable
+internal fun switchColors() = SwitchDefaults.colors(
+    checkedThumbColor = Color.White,
+    checkedTrackColor = TemplateTheme.Accent,
+    uncheckedThumbColor = TemplateTheme.SecondaryText,
+    uncheckedTrackColor = TemplateTheme.PillBackground
+)
+
+@Composable
+internal fun sliderColors() = SliderDefaults.colors(
+    thumbColor = TemplateTheme.Accent,
+    activeTrackColor = TemplateTheme.Accent,
+    inactiveTrackColor = TemplateTheme.PillBackground
+)

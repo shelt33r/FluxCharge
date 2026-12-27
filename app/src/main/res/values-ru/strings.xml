@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FluxCharge</string>
+
+    <!-- Tabs -->
+    <string name="tab_home">Главная</string>
+    <string name="tab_analytics">Аналитика</string>
+    <string name="tab_settings">Настройки</string>
+
+    <!-- Privilege modes -->
+    <string name="priv_root">ROOT</string>
+    <string name="priv_shizuku">SHIZUKU</string>
+    <string name="priv_adb">ADB</string>
+    <string name="priv_standard">STD</string>
+
+    <string name="privilege_checking">Проверка привилегий…</string>
+    <string name="privilege_root_active">Root shell активен (libsu 6.0.0)</string>
+    <string name="privilege_shizuku_active">Shizuku UserService активен</string>
+    <string name="privilege_adb_active">Локальный ADB TCP/IP подключён</string>
+    <string name="privilege_shizuku_needs_perm">Shizuku найден — нужно разрешение</string>
+    <string name="privilege_shizuku_denied">В разрешении Shizuku отказано</string>
+    <string name="privilege_standard_active">Стандартный режим (только чтение)</string>
+    <string name="error_no_privileges">Нет доступного привилегированного бэкенда</string>
+    <string name="error_shizuku_service_connect">Не удалось подключить Shizuku UserService</string>
+
+    <!-- Tracker backends -->
+    <string name="backend_idle">Остановлен</string>
+    <string name="backend_task_stack_root">TaskStack (Root)</string>
+    <string name="backend_task_stack_shizuku">TaskStack (Shizuku)</string>
+    <string name="backend_usage_stats">UsageStats (400 мс)</string>
+    <string name="backend_sleeping">Пауза (экран выкл.)</string>
+
+    <!-- Quick Settings Tile -->
+    <string name="tile_label">FluxCharge Bypass</string>
+    <string name="tile_state_on">Bypass вкл.</string>
+    <string name="tile_state_off">Bypass выкл.</string>
+
+    <!-- Charge actions -->
+    <string name="action_normal">Зарядка / Обычный</string>
+    <string name="action_pause_limit">Пауза (Лимит заряда)</string>
+    <string name="action_bypass_manual">Bypass (Вручную)</string>
+    <string name="action_bypass_game">Bypass (Игра)</string>
+    <string name="action_bypass_thermal">Bypass (Перегрев)</string>
+    <string name="action_alarm_hold">Будильник (Удержание)</string>
+    <string name="action_alarm_top_up">Будильник (Добивка)</string>
+
+    <!-- Status -->
+    <string name="status_plugged">Подключён</string>
+    <string name="status_unplugged">От батареи</string>
+    <string name="status_charging">Заряжается</string>
+    <string name="status_paused">На паузе</string>
+
+    <!-- Home screen -->
+    <string name="section_telemetry">Телеметрия</string>
+    <string name="metric_current">Ток</string>
+    <string name="metric_voltage">Напряжение</string>
+    <string name="metric_power">Мощность</string>
+    <string name="metric_temp">Темп.</string>
+    <string name="unit_ma">мА</string>
+    <string name="unit_mv">мВ</string>
+    <string name="unit_w">Вт</string>
+    <string name="unit_c">°C</string>
+    <string name="unit_mah">мАч</string>
+    <string name="unit_min">мин</string>
+
+    <string name="section_charge_limiter">Лимит зарядки</string>
+    <string name="charge_limiter_desc">Останавливает зарядку на заданном пороге и возобновляет после падения до гистерезиса.</string>
+    <string name="stop_limit_label">Порог остановки: %1$d%%</string>
+    <string name="resume_limit_label">Возобновление: %1$d%%</string>
+
+    <string name="section_bypass">Bypass Charging</string>
+    <string name="bypass_manual_title">Ручной Bypass</string>
+    <string name="bypass_manual_desc">Питание напрямую от адаптера в обход аккумулятора</string>
+    <string name="bypass_game_title">Игровой Bypass</string>
+    <string name="bypass_game_desc">Автоматический обход АКБ при запуске игр из списка (без AccessibilityService)</string>
+    <string name="tracker_active_label">Трекер: %1$s</string>
+    <string name="game_package_hint">com.example.game</string>
+    <string name="btn_add">Добавить</string>
+    <string name="btn_start_tracker">Запустить трекер</string>
+    <string name="btn_stop_tracker">Остановить</string>
+    <string name="game_packages_empty">Список игр пока пуст</string>
+    <string name="bypass_thermal_title">Термо-Bypass</string>
+    <string name="bypass_thermal_desc">Остановка зарядки при нагреве батареи выше порога</string>
+    <string name="thermal_threshold_label">Порог: %1$.1f °C</string>
+
+    <string name="section_current_limiter">Ограничение тока</string>
+    <string name="current_limiter_desc">Снижает входной ток для щадящей ночной зарядки.</string>
+    <string name="max_current_label">Макс. ток: %1$d мА</string>
+
+    <string name="section_watchdog">Safety Watchdog</string>
+    <string name="watchdog_desc">Автоматический сброс нод ядра при перезагрузке, выключении и обновлении приложения.</string>
+    <string name="btn_emergency_reset">Экстренный сброс</string>
+    <string name="watchdog_last_reset">Последний сброс: %1$s</string>
+    <string name="watchdog_never">Не выполнялся</string>
+
+    <!-- Analytics screen -->
+    <string name="section_battery_health">Здоровье АКБ</string>
+    <string name="health_design_label">Проектная ёмкость</string>
+    <string name="health_full_label">Текущая полная</string>
+    <string name="health_residual_label">Остаток</string>
+    <string name="health_wear_label">Износ</string>
+    <string name="health_cycles_label">Циклы зарядки</string>
+    <string name="btn_refresh">Обновить</string>
+    <string name="btn_save_snapshot">Сохранить снимок</string>
+    <string name="value_unavailable">—</string>
+
+    <string name="section_alarm_sync">Smart Alarm Sync</string>
+    <string name="alarm_sync_desc">Удерживает заряд на %1$d%% ночью и добивает до 100%% за %2$d мин до будильника.</string>
+    <string name="alarm_next_label">Следующий будильник</string>
+    <string name="alarm_topup_label">Старт добивки</string>
+    <string name="alarm_phase_no_alarm">Будильник не установлен</string>
+    <string name="alarm_phase_too_far">Вне ночного окна</string>
+    <string name="alarm_phase_hold">Удержание ночного лимита</string>
+    <string name="alarm_phase_top_up">Добивка до 100%</string>
+    <string name="alarm_phase_passed">Время будильника прошло</string>
+
+    <string name="section_cycle_history">История циклов</string>
+    <string name="history_empty">Снимков пока нет. Нажмите «Сохранить снимок», чтобы зафиксировать ёмкость.</string>
+    <string name="btn_clear_history">Очистить</string>
+    <string name="history_cycles_format">%1$s циклов</string>
+
+    <!-- Settings screen -->
+    <string name="section_privileges">Привилегии и Shell</string>
+    <string name="btn_request_shizuku">Запросить Shizuku</string>
+    <string name="btn_connect_adb">Подключить ADB</string>
+    <string name="btn_disconnect_adb">Отключить</string>
+    <string name="adb_port_label">Порт localhost</string>
+    <string name="btn_run_id">Выполнить `id`</string>
+
+    <string name="section_kernel_nodes">Ноды ядра (/sys/class/power_supply)</string>
+    <string name="btn_scan_nodes">Сканировать</string>
+    <string name="nodes_scanning">Поиск…</string>
+    <string name="nodes_summary">Найдено: %1$d • Запись: %2$d</string>
+    <string name="nodes_empty">Поддерживаемые ноды пока не найдены.</string>
+    <string name="node_rw">RW</string>
+    <string name="node_ro">RO</string>
+
+    <string name="alarm_enable_title">Включить Smart Alarm Sync</string>
+    <string name="alarm_lead_label">Добивка за: %1$d мин</string>
+    <string name="alarm_hold_label">Ночной лимит: %1$d%%</string>
+
+    <string name="section_language">Язык интерфейса</string>
+    <string name="language_desc">Автоопределение при первом запуске. Применяется через AppCompatDelegate.</string>
+    <string name="section_typography">Шрифт</string>
+    <string name="section_appearance">Внешний вид</string>
+    <string name="setting_oled_mode">OLED чистый чёрный</string>
+    <string name="setting_oled_desc">Истинный #000000 с тонкими рамками карточек</string>
+    <string name="setting_backdrop">Размытый фон</string>
+    <string name="setting_backdrop_desc">Статичное мягкое свечение позади карточек</string>
+
+    <string name="section_backup">Экспорт и импорт</string>
+    <string name="btn_export_json">Экспорт JSON</string>
+    <string name="btn_import_json">Импорт JSON</string>
+    <string name="backup_export_ok">Настройки сохранены в JSON</string>
+    <string name="backup_import_ok">Настройки успешно импортированы</string>
+    <string name="backup_error">Ошибка обработки JSON</string>
+</resources>

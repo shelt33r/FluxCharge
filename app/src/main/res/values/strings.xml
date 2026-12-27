@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FluxCharge</string>
+
+    <!-- Tabs -->
+    <string name="tab_home">Home</string>
+    <string name="tab_analytics">Analytics</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Privilege modes -->
+    <string name="priv_root">ROOT</string>
+    <string name="priv_shizuku">SHIZUKU</string>
+    <string name="priv_adb">ADB</string>
+    <string name="priv_standard">STD</string>
+
+    <string name="privilege_checking">Checking privileges…</string>
+    <string name="privilege_root_active">Root shell active (libsu 6.0.0)</string>
+    <string name="privilege_shizuku_active">Shizuku UserService active</string>
+    <string name="privilege_adb_active">Local ADB TCP/IP shell connected</string>
+    <string name="privilege_shizuku_needs_perm">Shizuku detected — permission required</string>
+    <string name="privilege_shizuku_denied">Shizuku permission denied</string>
+    <string name="privilege_standard_active">Standard mode (read-only telemetry)</string>
+    <string name="error_no_privileges">No privileged shell backend available</string>
+    <string name="error_shizuku_service_connect">Failed to bind Shizuku UserService</string>
+
+    <!-- Tracker backends -->
+    <string name="backend_idle">Idle</string>
+    <string name="backend_task_stack_root">TaskStack (Root)</string>
+    <string name="backend_task_stack_shizuku">TaskStack (Shizuku)</string>
+    <string name="backend_usage_stats">UsageStats (400 ms)</string>
+    <string name="backend_sleeping">Paused (Screen Off)</string>
+
+    <!-- Quick Settings Tile -->
+    <string name="tile_label">FluxCharge Bypass</string>
+    <string name="tile_state_on">Bypass On</string>
+    <string name="tile_state_off">Bypass Off</string>
+
+    <!-- Charge actions -->
+    <string name="action_normal">Charging / Normal</string>
+    <string name="action_pause_limit">Paused (Charge Limit)</string>
+    <string name="action_bypass_manual">Bypass (Manual)</string>
+    <string name="action_bypass_game">Bypass (Game)</string>
+    <string name="action_bypass_thermal">Bypass (Thermal)</string>
+    <string name="action_alarm_hold">Alarm Sync (Hold)</string>
+    <string name="action_alarm_top_up">Alarm Sync (Top-up)</string>
+
+    <!-- Status -->
+    <string name="status_plugged">Plugged in</string>
+    <string name="status_unplugged">On battery</string>
+    <string name="status_charging">Charging</string>
+    <string name="status_paused">Paused</string>
+
+    <!-- Home screen -->
+    <string name="section_telemetry">Live Telemetry</string>
+    <string name="metric_current">Current</string>
+    <string name="metric_voltage">Voltage</string>
+    <string name="metric_power">Power</string>
+    <string name="metric_temp">Temp</string>
+    <string name="unit_ma">mA</string>
+    <string name="unit_mv">mV</string>
+    <string name="unit_w">W</string>
+    <string name="unit_c">°C</string>
+    <string name="unit_mah">mAh</string>
+    <string name="unit_min">min</string>
+
+    <string name="section_charge_limiter">Charge Limiter</string>
+    <string name="charge_limiter_desc">Stops charging at the target level and resumes only after dropping to the hysteresis threshold.</string>
+    <string name="stop_limit_label">Stop limit: %1$d%%</string>
+    <string name="resume_limit_label">Resume at: %1$d%%</string>
+
+    <string name="section_bypass">Bypass Charging</string>
+    <string name="bypass_manual_title">Manual Bypass</string>
+    <string name="bypass_manual_desc">Power the device directly from the adapter without charging the battery</string>
+    <string name="bypass_game_title">Game Bypass</string>
+    <string name="bypass_game_desc">Auto-enable bypass when a listed game is in foreground (no AccessibilityService)</string>
+    <string name="tracker_active_label">Tracker: %1$s</string>
+    <string name="game_package_hint">com.example.game</string>
+    <string name="btn_add">Add</string>
+    <string name="btn_start_tracker">Start tracker</string>
+    <string name="btn_stop_tracker">Stop tracker</string>
+    <string name="game_packages_empty">No game packages added yet</string>
+    <string name="bypass_thermal_title">Thermal Bypass</string>
+    <string name="bypass_thermal_desc">Pause charging and switch to bypass when battery temperature exceeds threshold</string>
+    <string name="thermal_threshold_label">Threshold: %1$.1f °C</string>
+
+    <string name="section_current_limiter">Current Limiter</string>
+    <string name="current_limiter_desc">Cap input charging current for cool overnight charging.</string>
+    <string name="max_current_label">Max current: %1$d mA</string>
+
+    <string name="section_watchdog">Safety Watchdog</string>
+    <string name="watchdog_desc">Auto-resets kernel nodes on boot, shutdown, and app update so charging can never stay stuck off.</string>
+    <string name="btn_emergency_reset">Emergency Reset</string>
+    <string name="watchdog_last_reset">Last reset: %1$s</string>
+    <string name="watchdog_never">Never</string>
+
+    <!-- Analytics screen -->
+    <string name="section_battery_health">Battery Health</string>
+    <string name="health_design_label">Design capacity</string>
+    <string name="health_full_label">Full capacity</string>
+    <string name="health_residual_label">Health</string>
+    <string name="health_wear_label">Wear</string>
+    <string name="health_cycles_label">Cycle count</string>
+    <string name="btn_refresh">Refresh</string>
+    <string name="btn_save_snapshot">Save snapshot</string>
+    <string name="value_unavailable">—</string>
+
+    <string name="section_alarm_sync">Smart Alarm Sync</string>
+    <string name="alarm_sync_desc">Holds battery at %1$d%% overnight and tops up to 100%% %2$d min before the next system alarm.</string>
+    <string name="alarm_next_label">Next alarm</string>
+    <string name="alarm_topup_label">Top-up starts</string>
+    <string name="alarm_phase_no_alarm">No alarm scheduled</string>
+    <string name="alarm_phase_too_far">Scheduled (outside night window)</string>
+    <string name="alarm_phase_hold">Holding at night limit</string>
+    <string name="alarm_phase_top_up">Topping up to 100%</string>
+    <string name="alarm_phase_passed">Alarm passed</string>
+
+    <string name="section_cycle_history">Cycle History</string>
+    <string name="history_empty">No snapshots saved yet. Tap \"Save snapshot\" to record battery health.</string>
+    <string name="btn_clear_history">Clear</string>
+    <string name="history_cycles_format">%1$s cycles</string>
+
+    <!-- Settings screen -->
+    <string name="section_privileges">Privileges &amp; Shell</string>
+    <string name="btn_request_shizuku">Request Shizuku</string>
+    <string name="btn_connect_adb">Connect ADB</string>
+    <string name="btn_disconnect_adb">Disconnect</string>
+    <string name="adb_port_label">Localhost port</string>
+    <string name="btn_run_id">Run `id`</string>
+
+    <string name="section_kernel_nodes">Kernel Nodes (/sys/class/power_supply)</string>
+    <string name="btn_scan_nodes">Scan nodes</string>
+    <string name="nodes_scanning">Scanning…</string>
+    <string name="nodes_summary">%1$d detected • %2$d writable</string>
+    <string name="nodes_empty">No supported sysfs nodes found yet.</string>
+    <string name="node_rw">RW</string>
+    <string name="node_ro">RO</string>
+
+    <string name="alarm_enable_title">Enable Smart Alarm Sync</string>
+    <string name="alarm_lead_label">Top-up lead: %1$d min</string>
+    <string name="alarm_hold_label">Night hold limit: %1$d%%</string>
+
+    <string name="section_language">Language</string>
+    <string name="language_desc">Auto-detected on first launch. Updates per-app locale via AppCompatDelegate.</string>
+    <string name="section_typography">Typography</string>
+    <string name="section_appearance">Appearance</string>
+    <string name="setting_oled_mode">OLED Pure Black</string>
+    <string name="setting_oled_desc">True #000000 surfaces with hairline borders</string>
+    <string name="setting_backdrop">Static Blurred Backdrop</string>
+    <string name="setting_backdrop_desc">Render low-res ambient blur behind screens</string>
+
+    <string name="section_backup">Backup &amp; Restore</string>
+    <string name="btn_export_json">Export JSON</string>
+    <string name="btn_import_json">Import JSON</string>
+    <string name="backup_export_ok">Settings exported to JSON</string>
+    <string name="backup_import_ok">Settings imported successfully</string>
+    <string name="backup_error">Failed to process JSON backup</string>
+</resources>
