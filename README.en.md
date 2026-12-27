@@ -1,10 +1,7 @@
 [Русский](README.md) | **English**
 
-<p align="center">
-  <img src=".github/assets/icon.png" width="96" height="96" alt="FluxCharge" />
-</p>
-
 # FluxCharge
+![FluxCharge](.github/assets/header.png)
 
 Smart Android battery charge limiter and health controller built with Kotlin and Jetpack Compose Material 3.
 

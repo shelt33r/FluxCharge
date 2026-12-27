@@ -1,10 +1,7 @@
 **Русский** | [English](README.en.md)
 
-<p align="center">
-  <img src=".github/assets/icon.png" width="96" height="96" alt="FluxCharge" />
-</p>
-
 # FluxCharge
+![FluxCharge](.github/assets/header.png)
 
 Умный ограничитель заряда и контроллер здоровья аккумулятора для Android на Kotlin и Jetpack Compose Material 3.
 
