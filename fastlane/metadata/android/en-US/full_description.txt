@@ -1,0 +1,27 @@
+FluxCharge is a smart Android battery charge limiter and health controller built with Kotlin and Jetpack Compose Material 3.
+
+Charge Limit and Hysteresis
+- Set upper and lower charge thresholds to pause and resume charging automatically via ChargePolicyEngine and ChargeController
+- Helps reduce long-term battery wear caused by staying at 100% overnight
+
+Automatic Kernel Node Detection
+- Built-in KernelNodeDetector and KernelNodeParser automatically scan and identify writable sysfs charging-control nodes across supported devices
+
+Battery Telemetry and Analytics
+- Real-time monitoring of battery level, current, voltage, and temperature via BatteryTelemetryReader
+- Dedicated Analytics screen for clear battery health visibility
+
+Smart Alarm and Safety Watchdog
+- SmartAlarmEvaluator schedules top-up charging ahead of your next alarm so your device reaches target charge right when you wake up
+- Built-in SafetyWatchdogReceiver ensures charging resumes safely if the service stops or an error occurs
+
+Operating Modes (Root / Shizuku / ADB)
+- Root: direct sysfs charging-node control and persistent RootTaskMonitorService
+- Shizuku: rootless privileged shell access via ShizukuShellService
+- Built-in Wireless ADB: local TCP/IP ADB execution via AdbShellExecutor without third-party apps
+
+Controls and Design
+- Quick Settings tile for one-tap charging control
+- Export and import settings backup with SettingsBackupSerializer
+- Clean Material 3 UI with Home, Analytics, and Settings tabs, floating pill navigation, and spring animations
+- Bilingual English and Russian localization, open-source and ad-free

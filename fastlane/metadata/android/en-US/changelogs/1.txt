@@ -1,0 +1,5 @@
+- Initial v1.0.0 release of FluxCharge for Android
+- Smart charge limit with hysteresis and automatic sysfs kernel node detection
+- Real-time battery telemetry and Analytics screen
+- Smart Alarm top-up scheduling and Safety Watchdog protection
+- Root, Shizuku, and built-in Wireless ADB modes with Quick Settings tile and backup
