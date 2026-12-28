@@ -80,4 +80,15 @@ class KernelNodeParserTest {
         assertEquals("1000", KernelNodeParser.formatCurrentLimitForKernel(1000, "3000"))
         assertEquals("1500000", KernelNodeParser.formatCurrentLimitForKernel(1500, null))
     }
+
+    @Test
+    fun validateCycleCountRejectsJunkAndScalesHundredths() {
+        assertNull(KernelNodeParser.validateCycleCount(0, 90f, fromAndroidApi = false))
+        assertNull(KernelNodeParser.validateCycleCount(-5, 90f, fromAndroidApi = false))
+        assertNull(KernelNodeParser.validateCycleCount(10, 88f, fromAndroidApi = false))
+        assertEquals(10, KernelNodeParser.validateCycleCount(10, 99f, fromAndroidApi = false))
+        assertEquals(10, KernelNodeParser.validateCycleCount(10, 88f, fromAndroidApi = true))
+        assertEquals(250, KernelNodeParser.validateCycleCount(25_000, 90f, fromAndroidApi = false))
+        assertNull(KernelNodeParser.validateCycleCount(900_000, 90f, fromAndroidApi = false))
+    }
 }

@@ -10,6 +10,7 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
+import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -26,7 +27,14 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class AdbShellExecutor(private val context: Context) {
 
-    private val prefs by lazy { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    private val prefs by lazy {
+        val storageCtx = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            context.createDeviceProtectedStorageContext()
+        } else {
+            context
+        }
+        storageCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
     private val ioMutex = Mutex()
     private val localIdCounter = AtomicInteger(1)
 
@@ -43,7 +51,9 @@ class AdbShellExecutor(private val context: Context) {
     @Volatile
     private var cachedKeyPair: KeyPair? = null
 
-    fun lastPort(): Int = prefs.getInt(KEY_LAST_PORT, DEFAULT_PORT).coerceIn(1, 65535)
+    fun lastPort(): Int = runCatching {
+        prefs.getInt(KEY_LAST_PORT, DEFAULT_PORT).coerceIn(1, 65535)
+    }.getOrDefault(DEFAULT_PORT)
 
     fun isConnected(): Boolean {
         val s = socket ?: return false
@@ -246,7 +256,13 @@ class AdbShellExecutor(private val context: Context) {
         val arg1 = header.int
         val dataLength = header.int
         header.int // dataCheck
-        header.int // magic
+        val magic = header.int
+        if (magic != (command xor -1)) {
+            throw IOException("Invalid ADB header magic")
+        }
+        if (dataLength < 0 || dataLength > MAX_DATA) {
+            throw IOException("Invalid ADB payload length: $dataLength")
+        }
         val payload = if (dataLength > 0) readFully(inp, dataLength) else EMPTY_BYTES
         return AdbMessage(command, arg0, arg1, payload)
     }

@@ -102,7 +102,7 @@
     <string name="health_cycles_label">Циклы зарядки</string>
     <string name="btn_refresh">Обновить</string>
     <string name="btn_save_snapshot">Сохранить снимок</string>
-    <string name="value_unavailable">—</string>
+    <string name="value_unavailable">Н/Д</string>
 
     <string name="section_alarm_sync">Smart Alarm Sync</string>
     <string name="alarm_sync_desc">Удерживает заряд на %1$d%% ночью и добивает до 100%% за %2$d мин до будильника.</string>

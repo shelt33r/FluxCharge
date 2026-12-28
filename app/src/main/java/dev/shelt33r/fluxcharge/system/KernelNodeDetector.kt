@@ -1,5 +1,10 @@
 package dev.shelt33r.fluxcharge.system
 
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
 import dev.shelt33r.fluxcharge.domain.BatteryHealthStats
 import dev.shelt33r.fluxcharge.domain.DetectedNodes
 import dev.shelt33r.fluxcharge.domain.KernelNode
@@ -14,7 +19,8 @@ import java.io.File
  * writeability via Root (`libsu`) or privileged shell.
  */
 class KernelNodeDetector(
-    private val privilegeManager: PrivilegeManager
+    private val privilegeManager: PrivilegeManager,
+    private val context: Context? = null
 ) {
 
     suspend fun detect(): DetectedNodes = withContext(Dispatchers.IO) {
@@ -49,10 +55,21 @@ class KernelNodeDetector(
         val designRaw = readSysfs(designPath)
         val cycleRaw = readSysfs(cyclePath)
 
+        val apiCycleCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && context != null) {
+            runCatching {
+                val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                val count = intent?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1) ?: -1
+                count.takeIf { it > 0 }
+            }.getOrNull()
+        } else {
+            null
+        }
+
         KernelNodeParser.parseBatteryHealth(
             chargeFullRaw = fullRaw,
             chargeFullDesignRaw = designRaw,
-            cycleCountRaw = cycleRaw
+            cycleCountRaw = cycleRaw,
+            apiCycleCount = apiCycleCount
         )
     }
 

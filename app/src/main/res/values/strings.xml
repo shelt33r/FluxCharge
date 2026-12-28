@@ -102,7 +102,7 @@
     <string name="health_cycles_label">Cycle count</string>
     <string name="btn_refresh">Refresh</string>
     <string name="btn_save_snapshot">Save snapshot</string>
-    <string name="value_unavailable">—</string>
+    <string name="value_unavailable">N/A</string>
 
     <string name="section_alarm_sync">Smart Alarm Sync</string>
     <string name="alarm_sync_desc">Holds battery at %1$d%% overnight and tops up to 100%% %2$d min before the next system alarm.</string>

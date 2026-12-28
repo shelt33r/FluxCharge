@@ -10,7 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.StringRes
 import com.topjohnwu.superuser.ipc.RootService
@@ -28,6 +30,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.ShizukuBinderWrapper
@@ -78,19 +82,25 @@ class ForegroundAppTracker(
 
     private var usageFallbackJob: Job? = null
     private var usageWatchdogJob: Job? = null
+    private var monitorStartJob: Job? = null
+    private val lifecycleMutex = Mutex()
+    @Volatile
     private var screenReceiverRegistered = false
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    monitorStartJob?.cancel()
+                    monitorStartJob = null
                     if (_isRunning.value) {
                         stopInternal(markSleeping = true)
                     }
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     if (_isRunning.value) {
-                        scope.launch { startMonitoringInternal() }
+                        monitorStartJob?.cancel()
+                        monitorStartJob = scope.launch { startMonitoringInternal() }
                     }
                 }
             }
@@ -131,13 +141,17 @@ class ForegroundAppTracker(
 
     fun stop() {
         _isRunning.value = false
+        monitorStartJob?.cancel()
+        monitorStartJob = null
         unregisterScreenReceiver()
         stopInternal(markSleeping = false)
     }
 
-    private suspend fun startMonitoringInternal() {
+    private suspend fun startMonitoringInternal() = lifecycleMutex.withLock {
+        if (!_isRunning.value) return@withLock
         stopInternal(markSleeping = false)
         val privilege = privilegeManager.refreshPrivileges()
+        if (!_isRunning.value) return@withLock
 
         if (privilege.mode != PrivilegeMode.STANDARD) {
             privilegeManager.exec(
@@ -157,8 +171,9 @@ class ForegroundAppTracker(
                 if (ok && lastReportedPackage != null) {
                     _backend.value = TrackerBackend.TASK_STACK_ROOT
                     startTaskStackWatchdog()
-                    return
+                    return@withLock
                 }
+                stopInternal(markSleeping = false)
                 startUsageStatsFallback()
             }
             PrivilegeMode.SHIZUKU -> {
@@ -166,8 +181,9 @@ class ForegroundAppTracker(
                 if (ok && lastReportedPackage != null) {
                     _backend.value = TrackerBackend.TASK_STACK_SHIZUKU
                     startTaskStackWatchdog()
-                    return
+                    return@withLock
                 }
+                stopInternal(markSleeping = false)
                 startUsageStatsFallback()
             }
             PrivilegeMode.ADB_LOCAL,
@@ -193,10 +209,10 @@ class ForegroundAppTracker(
         shizukuTaskListener = null
         shizukuAtm = null
 
-        runCatching {
-            rootMonitor?.stopMonitoring()
-            if (rootBound) {
-                RootService.unbind(rootServiceConnection)
+        runCatching { rootMonitor?.stopMonitoring() }
+        if (rootBound) {
+            Handler(Looper.getMainLooper()).post {
+                runCatching { RootService.unbind(rootServiceConnection) }
             }
         }
         rootMonitor = null
@@ -212,8 +228,10 @@ class ForegroundAppTracker(
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
         }
-        context.applicationContext.registerReceiver(screenReceiver, filter)
-        screenReceiverRegistered = true
+        runCatching {
+            context.applicationContext.registerReceiver(screenReceiver, filter)
+            screenReceiverRegistered = true
+        }
     }
 
     private fun unregisterScreenReceiver() {
@@ -230,7 +248,19 @@ class ForegroundAppTracker(
                 val intent = Intent(context, RootTaskMonitorService::class.java)
                 RootService.bind(intent, rootServiceConnection)
             }
-            val monitor = withTimeoutOrNull(4000L) { deferred.await() } ?: return false
+            val monitor = try {
+                withTimeoutOrNull(4000L) { deferred.await() }
+            } finally {
+                if (pendingRootBind === deferred) pendingRootBind = null
+            } ?: run {
+                if (rootBound) {
+                    Handler(Looper.getMainLooper()).post {
+                        runCatching { RootService.unbind(rootServiceConnection) }
+                    }
+                    rootBound = false
+                }
+                return false
+            }
             val started = monitor.startMonitoring(rootCallback)
             if (started) {
                 val initial = runCatching { monitor.topPackageName }.getOrNull()
@@ -238,6 +268,15 @@ class ForegroundAppTracker(
                     lastTaskStackCallbackMs = SystemClock.elapsedRealtime()
                     reportPackage(initial)
                 }
+            } else {
+                runCatching { monitor.stopMonitoring() }
+                if (rootBound) {
+                    Handler(Looper.getMainLooper()).post {
+                        runCatching { RootService.unbind(rootServiceConnection) }
+                    }
+                    rootBound = false
+                }
+                rootMonitor = null
             }
             started
         } catch (e: CancellationException) {

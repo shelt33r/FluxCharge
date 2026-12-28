@@ -7,6 +7,8 @@ import com.topjohnwu.superuser.Shell
 import dev.shelt33r.fluxcharge.FluxChargeApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
@@ -22,18 +24,22 @@ class SafetyWatchdogReceiver : BroadcastReceiver() {
         if (action !in WATCHDOG_ACTIONS) return
 
         val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        receiverScope.launch {
             try {
-                val app = context.applicationContext as? FluxChargeApp
-                if (app != null && app.isContainerInitialized()) {
-                    app.container.chargeController.emergencyReset()
-                } else {
-                    // Direct fallback via libsu if the process was started purely for this broadcast
-                    val script = ChargeController.buildEmergencyResetScript()
-                    runCatching { Shell.cmd(script).exec() }
+                runCatching {
+                    val app = context.applicationContext as? FluxChargeApp
+                    if (app != null && app.isContainerInitialized()) {
+                        app.container.chargeController.emergencyReset()
+                    } else {
+                        // Direct fallback via libsu if the process was started purely for this broadcast
+                        val script = ChargeController.buildEmergencyResetScript()
+                        Shell.cmd(script).exec()
+                    }
                 }
             } finally {
-                pendingResult.finish()
+                runCatching { pendingResult.finish() }
+                receiverScope.cancel()
             }
         }
     }

@@ -32,6 +32,7 @@ class RootTaskMonitorService : RootService() {
         }
 
         override fun startMonitoring(callback: ITaskChangeCallback?): Boolean {
+            stopMonitoring()
             return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     runCatching { HiddenApiBypass.addHiddenApiExemptions("") }

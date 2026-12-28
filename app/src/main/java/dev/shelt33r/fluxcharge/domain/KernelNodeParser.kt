@@ -112,22 +112,48 @@ object KernelNodeParser {
     }
 
     /**
+     * Validates a battery cycle count value from Android API 34+ or sysfs.
+     * - Rejects non-positive and unreasonably large values (> 5,000 cycles).
+     * - Converts hundredths-encoded values (e.g., 10000 -> 100) only when in 5_001..500_000.
+     * - Rejects common OEM/kernel stub value `10` when battery health is already degraded (< 97%).
+     */
+    fun validateCycleCount(
+        raw: Int?,
+        healthPercent: Float?,
+        fromAndroidApi: Boolean = false
+    ): Int? {
+        if (raw == null || raw <= 0) return null
+        val normalized = when {
+            raw in 5_001..500_000 -> (raw / 100).takeIf { it in 1..5_000 } ?: return null
+            raw > 500_000 -> return null
+            else -> raw
+        }
+        if (!fromAndroidApi && normalized == 10 && healthPercent != null && healthPercent < 97f) {
+            return null
+        }
+        return normalized
+    }
+
+    /**
      * Parses raw sysfs strings for `charge_full`, `charge_full_design`, and `cycle_count`
      * into normalized [BatteryHealthStats].
      */
     fun parseBatteryHealth(
         chargeFullRaw: String?,
         chargeFullDesignRaw: String?,
-        cycleCountRaw: String?
+        cycleCountRaw: String?,
+        apiCycleCount: Int? = null
     ): BatteryHealthStats {
         val fullMah = normalizeMicroToMilli(chargeFullRaw)?.takeIf { it > 0 }
         val designMah = normalizeMicroToMilli(chargeFullDesignRaw)?.takeIf { it > 0 }
-        val cycleCount = cycleCountRaw?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
         val healthPercent = if (fullMah != null && designMah != null && designMah > 0) {
             ((fullMah.toFloat() / designMah.toFloat()) * 100f).coerceIn(0f, 120f)
         } else {
             null
         }
+        val validatedApiCycles = validateCycleCount(apiCycleCount, healthPercent, fromAndroidApi = true)
+        val sysfsRawCycles = cycleCountRaw?.trim()?.toIntOrNull()
+        val cycleCount = validatedApiCycles ?: validateCycleCount(sysfsRawCycles, healthPercent, fromAndroidApi = false)
         return BatteryHealthStats(
             chargeFullMah = fullMah,
             chargeFullDesignMah = designMah,

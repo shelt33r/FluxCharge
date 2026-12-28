@@ -14,6 +14,7 @@ import dev.shelt33r.fluxcharge.domain.ChargeTelemetryInput
 import dev.shelt33r.fluxcharge.domain.DetectedNodes
 import dev.shelt33r.fluxcharge.domain.KernelNodeParser
 import dev.shelt33r.fluxcharge.domain.SmartAlarmEvaluator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,7 +41,7 @@ class ChargeController(
     private val foregroundAppTracker: ForegroundAppTracker,
     private val scope: CoroutineScope
 ) {
-    val nodeDetector = KernelNodeDetector(privilegeManager)
+    val nodeDetector = KernelNodeDetector(privilegeManager, context)
     private val telemetryReader = BatteryTelemetryReader(context)
     private val applyMutex = Mutex()
 
@@ -83,7 +84,12 @@ class ChargeController(
     init {
         scope.launch {
             foregroundAppTracker.foregroundPackage.collect {
-                evaluateAndApplyNow(forceWrite = false)
+                try {
+                    evaluateAndApplyNow(forceWrite = false)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                }
             }
         }
     }
@@ -92,10 +98,15 @@ class ChargeController(
         if (pollingJob?.isActive == true) return
         pollingJob = scope.launch(Dispatchers.IO) {
             if (_detectedNodes.value.allNodes.isEmpty()) {
-                scanNodesAndHealth()
+                runCatching { scanNodesAndHealth() }
             }
             while (isActive) {
-                evaluateAndApplyNow(forceWrite = false)
+                try {
+                    evaluateAndApplyNow(forceWrite = false)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                }
                 delay(TELEMETRY_INTERVAL_MS)
             }
         }
@@ -250,8 +261,8 @@ class ChargeController(
 
             val script = buildEmergencyResetScript(origCurrent, currentPath)
             val res = privilegeManager.exec(script)
-            preferencesRepository.setManualBypassEnabled(false)
-            preferencesRepository.recordWatchdogReset(System.currentTimeMillis())
+            runCatching { preferencesRepository.setManualBypassEnabled(false) }
+            runCatching { preferencesRepository.recordWatchdogReset(System.currentTimeMillis()) }
             lastAppliedDecision = null
             _activeDecision.value = ChargeDecision(
                 action = ChargeAction.NORMAL_CHARGE,

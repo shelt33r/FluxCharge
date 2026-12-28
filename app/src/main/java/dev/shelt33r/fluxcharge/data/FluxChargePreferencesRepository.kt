@@ -2,9 +2,11 @@ package dev.shelt33r.fluxcharge.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -12,17 +14,24 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONObject
 
 private val Context.fluxChargeDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "fluxcharge_settings"
+    name = "fluxcharge_settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
 class FluxChargePreferencesRepository(private val context: Context) {
 
-    val settingsFlow: Flow<FluxChargeSettings> = context.fluxChargeDataStore.data.map { prefs ->
+    private val safeData: Flow<Preferences> = context.fluxChargeDataStore.data.catch { e ->
+        if (e is IOException) emit(emptyPreferences()) else throw e
+    }
+
+    val settingsFlow: Flow<FluxChargeSettings> = safeData.map { prefs ->
         val stopLimit = (prefs[KEY_STOP_LIMIT] ?: 80).coerceIn(30, 100)
         val resumeLimit = (prefs[KEY_RESUME_LIMIT] ?: 75).coerceIn(10, (stopLimit - 1).coerceAtLeast(10))
         FluxChargeSettings(
@@ -47,11 +56,11 @@ class FluxChargePreferencesRepository(private val context: Context) {
         )
     }
 
-    val cycleHistoryFlow: Flow<List<CycleHistoryEntry>> = context.fluxChargeDataStore.data.map { prefs ->
+    val cycleHistoryFlow: Flow<List<CycleHistoryEntry>> = safeData.map { prefs ->
         parseCycleHistory(prefs[KEY_CYCLE_HISTORY_JSON])
     }
 
-    val lastWatchdogResetMsFlow: Flow<Long> = context.fluxChargeDataStore.data.map { prefs ->
+    val lastWatchdogResetMsFlow: Flow<Long> = safeData.map { prefs ->
         prefs[KEY_LAST_WATCHDOG_RESET_MS] ?: 0L
     }
 

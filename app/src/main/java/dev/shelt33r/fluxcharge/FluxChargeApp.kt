@@ -3,11 +3,14 @@ package dev.shelt33r.fluxcharge
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.os.UserManager
+import android.util.Log
 import com.topjohnwu.superuser.Shell
 import dev.shelt33r.fluxcharge.data.FluxChargePreferencesRepository
 import dev.shelt33r.fluxcharge.system.ChargeController
 import dev.shelt33r.fluxcharge.system.ForegroundAppTracker
 import dev.shelt33r.fluxcharge.system.PrivilegeManager
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,7 +39,11 @@ class AppContainer(
 
 class FluxChargeApp : Application() {
 
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scopeErrorHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e("FluxChargeApp", "Uncaught coroutine exception", throwable)
+    }
+
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + scopeErrorHandler)
 
     lateinit var container: AppContainer
         private set
@@ -57,11 +64,21 @@ class FluxChargeApp : Application() {
                 .setFlags(Shell.FLAG_MOUNT_MASTER)
                 .setTimeout(3)
         )
+        val userUnlocked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { getSystemService(UserManager::class.java)?.isUserUnlocked != false }.getOrDefault(true)
+        } else {
+            true
+        }
+        if (!userUnlocked) {
+            // Direct Boot (LOCKED_BOOT_COMPLETED): skip CE storage / AppContainer init.
+            // SafetyWatchdogReceiver falls back to direct libsu execution.
+            return
+        }
         container = AppContainer(applicationContext, appScope)
         appScope.launch(Dispatchers.IO) {
-            container.privilegeManager.refreshPrivileges()
-            container.chargeController.scanNodesAndHealth()
-            container.chargeController.startMonitoring()
+            runCatching { container.privilegeManager.refreshPrivileges() }
+            runCatching { container.chargeController.scanNodesAndHealth() }
+            runCatching { container.chargeController.startMonitoring() }
         }
     }
 }
