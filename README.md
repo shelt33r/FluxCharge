@@ -1,53 +1,53 @@
-**Русский** | [English](README.en.md)
+**English** | [Русский](README.ru.md)
 
 # FluxCharge
 ![FluxCharge](.github/assets/header.png)
 
-Умный ограничитель заряда и контроллер здоровья аккумулятора для Android на Kotlin и Jetpack Compose Material 3.
+Smart Android battery charge limiter and health controller built with Kotlin and Jetpack Compose Material 3.
 
 ---
 
-## Возможности
+## Features
 
-- **Ограничение заряда и гистерезис**: `ChargePolicyEngine` и `ChargeController` приостанавливают и возобновляют зарядку по заданным порогам, с авто-переприменением при сбросе узлов ядром.
-- **Лимиты тока и напряжения**: `Current Limiter` применяет лимит ко всем записываемым `CURRENT_LIMIT`-узлам (с сохранением и откатом исходных значений для каждого), `Voltage Limiter` ограничивает потолок в безопасном диапазоне `3900–4450 мВ` (авто `mV`/`µV`). Регулировка обоих лимитов доступна только при отключённой зарядке.
-- **Автоопределение и проверка kernel-нод**: `KernelNodeDetector` и `KernelNodeParser` поддерживают узлы Qualcomm, MediaTek, Samsung, Pixel, OnePlus/Oppo/Realme, Huawei/Honor и Asus через shell-glob по `/sys/class/power_supply/*/*`, `/sys/devices/platform/charger/*`, `/sys/devices/platform/mt_charger/*` и `/proc/mtk_battery_cmd/*`, с `chmod 644` для `0444`-узлов. В настройках доступны ручной выбор переключателя (со сбросом предыдущего) и авто-тест всех переключателей (`Verify ALL`, по 3 сек на узел).
-- **Bypass Charging**: ручной режим, `Game Bypass` (выключен по умолчанию; трекер автоматически останавливается и скрывается при отключении) и `Thermal Bypass` (выключен по умолчанию, порог `45 °C`).
-- **Телеметрия и аналитика**: потокобезопасный `BatteryTelemetryReader` (с fallback на `BATTERY_PROPERTY_CURRENT_AVERAGE`) и экран `AnalyticsScreen` отображают ток, мощность, напряжение, температуру и уровень заряда. Умный опрос: `2 сек` при открытом экране, `15 сек` в фоне на зарядке, сон в фоне без кабеля.
-- **Честные статусы в UI**: предупреждения, если не выдан `Root` или отсутствуют записываемые узлы управления зарядкой, током или напряжением.
-- **Умный будильник (`SmartAlarmEvaluator`)**: дозаряжает устройство к запланированному времени.
-- **Защитный сторожевой механизм (`SafetyWatchdogReceiver`)**: гарантирует безопасное возвращение всех узлов (включая токовые и вольтажные лимиты) при сбоях, обновлении и перезагрузке.
-- **Мастер первичной настройки и привилегии**: `SetupScreen` при первом запуске для подключения **Root** (с напоминанием о полном перезапуске приложения после выдачи прав), **Shizuku** или локального **Wireless ADB** (`PrivilegeManager`, `RootTaskMonitorService`, `ShizukuShellService`, `AdbShellExecutor`).
-- **Быстрое управление и бэкап**: плитка `QuickSettingsTileService` и экспорт/импорт настроек (`SettingsBackupSerializer`).
-- **Интерфейс Material 3**: экраны `Setup`, `Home`, `Analytics`, `Settings` с плавающей панелью навигации, ползунками с `draft`-стейтом и spring-анимациями.
+- **Charge Limit & Hysteresis**: `ChargePolicyEngine` and `ChargeController` pause and resume charging at configured thresholds, with automatic drift re-apply if the kernel resets a node.
+- **Current & Voltage Limiters**: `Current Limiter` writes to all writable `CURRENT_LIMIT` nodes (with per-node backup and restore); `Voltage Limiter` caps max charging voltage within `3900–4450 mV` (auto `mV`/`µV`). Both limiters are editable only while unplugged.
+- **Multi-Vendor Node Detection & Verification**: `KernelNodeDetector` and `KernelNodeParser` cover Qualcomm, MediaTek, Samsung, Pixel, OnePlus/Oppo/Realme, Huawei/Honor, and Asus using symlink-safe shell globbing across `/sys/class/power_supply/*/*`, `/sys/devices/platform/charger/*`, `/sys/devices/platform/mt_charger/*`, and `/proc/mtk_battery_cmd/*`, with `chmod 644` unlocking for `0444` sysfs nodes. Settings support manual switch selection (restoring the previous node) and a **Verify ALL** test (3s per writable switch).
+- **Bypass Charging**: Manual bypass, `Game Bypass` (disabled by default; foreground tracker auto-stops and hides when turned off), and `Thermal Bypass` (disabled by default, `45 °C` default threshold).
+- **Telemetry & Analytics**: thread-safe `BatteryTelemetryReader` (with fallback to `BATTERY_PROPERTY_CURRENT_AVERAGE`) and `AnalyticsScreen` expose current, power, voltage, temperature, and charge level. Smart polling runs every `2s` while visible, `15s` in background when plugged in, and sleeps when unplugged.
+- **Honest UI Status**: displays warnings when Root is missing or no writable control/current/voltage node is available.
+- **Smart Alarm (`SmartAlarmEvaluator`)**: schedules top-up charging ahead of alarm time.
+- **Safety Watchdog (`SafetyWatchdogReceiver`)**: restores charging switches as well as saved current/voltage limits on boot, shutdown, and package replacement.
+- **First-Launch Setup & Privileges**: `SetupScreen` guides connecting **Root** (noting a full app restart is required after granting), **Shizuku**, or local **Wireless ADB** (`PrivilegeManager`, `RootTaskMonitorService`, `ShizukuShellService`, `AdbShellExecutor`).
+- **Quick Controls & Backup**: `QuickSettingsTileService` and `SettingsBackupSerializer`.
+- **Material 3 UI**: `Setup`, `Home`, `Analytics`, and `Settings` screens with floating pill navigation, draft-state sliders, and spring animations.
 
 ---
 
-## Структура
+## Structure
 
 ```text
 FluxCharge/
 ├── app/src/main/java/dev/shelt33r/fluxcharge/
-│   ├── data/                 # Настройки, репозиторий, резервные копии
-│   ├── domain/               # Политики заряда, парсер нод, SmartAlarm
-│   ├── system/               # ChargeController, телеметрия, Watchdog, Root/Shizuku/ADB
+│   ├── data/                 # Preferences, repository, backup serializer
+│   ├── domain/               # Charge policy, node parser, SmartAlarm
+│   ├── system/               # ChargeController, telemetry, Watchdog, Root/Shizuku/ADB
 │   └── ui/                   # Jetpack Compose Material 3 (Setup, Home, Analytics, Settings)
-├── app/src/test/             # JVM unit-тесты
+├── app/src/test/             # JVM unit tests
 ├── .github/workflows/
 │   └── build-android.yml
 ├── SPEC.md
-├── README.md                 # Документация (RU)
-└── README.en.md              # Документация (EN)
+├── README.md                 # Documentation (EN)
+└── README.ru.md              # Documentation (RU)
 ```
 
 ---
 
-## Сборка и тесты
+## Build & Tests
 
-Требуются **JDK 17** и **Android SDK Platform 35**.
+Requires **JDK 17** and **Android SDK Platform 35**.
 
 ```sh
 ./gradlew testDebugUnitTest assembleRelease
 ```
 
-В CI (`.github/workflows/build-android.yml`) сборка запускается вручную (`workflow_dispatch`) или по тегу `v*`. Имя артефакта: `FluxCharge-<versionName>-<short_sha>-apk`.
+CI (`.github/workflows/build-android.yml`) runs on `workflow_dispatch` or `v*` tags and produces `FluxCharge-<versionName>-<short_sha>.apk` (artifact: `FluxCharge-<versionName>-<short_sha>-apk`).
