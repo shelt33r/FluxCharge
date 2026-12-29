@@ -47,6 +47,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = 0L
     )
 
+    val setupCompleted: StateFlow<Boolean?> = repo.setupCompletedFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = null
+    )
+
     val privilegeState = privilegeManager.privilegeState
     val trackerRunning = tracker.isRunning
     val trackerBackend = tracker.backend
@@ -59,6 +65,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val alarmSyncStatus = chargeController.alarmSyncStatus
     val lastControlLog = chargeController.lastControlLog
     val isScanningNodes = chargeController.isScanningNodes
+    val isVerifyingNode = chargeController.isVerifyingNode
 
     private val _shellOutput = MutableStateFlow("")
     val shellOutput: StateFlow<String> = _shellOutput.asStateFlow()
@@ -74,10 +81,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun completeSetup() {
+        viewModelScope.launch {
+            repo.setSetupCompleted(true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
+        }
+    }
+
     fun scanNodes() {
         viewModelScope.launch {
             chargeController.scanNodesAndHealth()
         }
+    }
+
+    fun verifyPrimaryNode() {
+        viewModelScope.launch {
+            chargeController.verifyPrimaryNode()
+        }
+    }
+
+    fun setUiVisible(visible: Boolean) {
+        chargeController.setUiVisible(visible)
     }
 
     fun refreshHealthStats() {
@@ -141,14 +165,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setChargeLimiterEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repo.setChargeLimiterEnabled(enabled)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
     fun setStopAndResumeLimits(stopPercent: Int, resumePercent: Int) {
         viewModelScope.launch {
             repo.setStopAndResumeLimits(stopPercent, resumePercent)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
@@ -156,45 +180,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setManualBypassEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repo.setManualBypassEnabled(enabled)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
     fun setGameBypassEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repo.setGameBypassEnabled(enabled)
-            if (enabled && !tracker.isRunning.value) {
-                tracker.start()
+            if (enabled) {
+                if (!tracker.isRunning.value) {
+                    tracker.start()
+                }
+            } else {
+                if (tracker.isRunning.value) {
+                    tracker.stop()
+                }
             }
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
     fun addGamePackage(pkg: String) {
         viewModelScope.launch {
             repo.addGamePackage(pkg)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
     fun removeGamePackage(pkg: String) {
         viewModelScope.launch {
             repo.removeGamePackage(pkg)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
     fun setThermalBypassEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repo.setThermalBypassEnabled(enabled)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
     fun setThermalBypassThresholdC(tempC: Float) {
         viewModelScope.launch {
             repo.setThermalBypassThresholdC(tempC)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
@@ -202,14 +232,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setCurrentLimiterEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repo.setCurrentLimiterEnabled(enabled)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
     fun setMaxChargeCurrentMa(ma: Int) {
         viewModelScope.launch {
             repo.setMaxChargeCurrentMa(ma)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
+        }
+    }
+
+    // Voltage Limiter
+    fun setVoltageLimiterEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setVoltageLimiterEnabled(enabled)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
+        }
+    }
+
+    fun setMaxChargeVoltageMv(mv: Int) {
+        viewModelScope.launch {
+            repo.setMaxChargeVoltageMv(mv)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
+        }
+    }
+
+    // Manual switch selection
+    fun selectSwitchPath(path: String?) {
+        viewModelScope.launch {
+            repo.setSelectedSwitchPath(path)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
@@ -217,21 +270,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSmartAlarmSyncEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repo.setSmartAlarmSyncEnabled(enabled)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
     fun setAlarmTopUpLeadMinutes(minutes: Int) {
         viewModelScope.launch {
             repo.setAlarmTopUpLeadMinutes(minutes)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 
     fun setAlarmHoldPercent(percent: Int) {
         viewModelScope.launch {
             repo.setAlarmHoldPercent(percent)
-            chargeController.evaluateAndApplyNow(forceWrite = true)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
 

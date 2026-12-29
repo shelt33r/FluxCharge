@@ -34,6 +34,11 @@ object SettingsBackupSerializer {
 
         root.put("currentLimiterEnabled", settings.currentLimiterEnabled)
         root.put("maxChargeCurrentMa", settings.maxChargeCurrentMa)
+        root.put("voltageLimiterEnabled", settings.voltageLimiterEnabled)
+        root.put("maxChargeVoltageMv", settings.maxChargeVoltageMv)
+        if (!settings.selectedSwitchPath.isNullOrBlank()) {
+            root.put("selectedSwitchPath", settings.selectedSwitchPath)
+        }
 
         root.put("smartAlarmSyncEnabled", settings.smartAlarmSyncEnabled)
         root.put("alarmTopUpLeadMinutes", settings.alarmTopUpLeadMinutes)
@@ -70,12 +75,15 @@ object SettingsBackupSerializer {
             stopLimitPercent = stopLimit,
             resumeHysteresisPercent = resumeLimit,
             manualBypassEnabled = root.optBoolean("manualBypassEnabled", false),
-            gameBypassEnabled = root.optBoolean("gameBypassEnabled", true),
+            gameBypassEnabled = root.optBoolean("gameBypassEnabled", false),
             gamePackages = gamesSet,
-            thermalBypassEnabled = root.optBoolean("thermalBypassEnabled", true),
-            thermalBypassThresholdC = root.optDouble("thermalBypassThresholdC", 40.0).toFloat().coerceIn(32f, 52f),
+            thermalBypassEnabled = root.optBoolean("thermalBypassEnabled", false),
+            thermalBypassThresholdC = root.optDouble("thermalBypassThresholdC", 45.0).toFloat().coerceIn(32f, 52f),
             currentLimiterEnabled = root.optBoolean("currentLimiterEnabled", false),
             maxChargeCurrentMa = root.optInt("maxChargeCurrentMa", 1000).coerceIn(300, 5000),
+            voltageLimiterEnabled = root.optBoolean("voltageLimiterEnabled", false),
+            maxChargeVoltageMv = root.optInt("maxChargeVoltageMv", 4200).coerceIn(3900, 4450),
+            selectedSwitchPath = root.optString("selectedSwitchPath").takeIf { it.isNotBlank() },
             smartAlarmSyncEnabled = root.optBoolean("smartAlarmSyncEnabled", false),
             alarmTopUpLeadMinutes = root.optInt("alarmTopUpLeadMinutes", 25).coerceIn(10, 60),
             alarmHoldPercent = root.optInt("alarmHoldPercent", 80).coerceIn(50, 95)

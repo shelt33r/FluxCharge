@@ -59,4 +59,17 @@ class TelemetryNormalizerTest {
         val afterUnplug = normalizer.smoothSample(-300, BatteryManager.BATTERY_STATUS_DISCHARGING, false)
         assertEquals(-300, afterUnplug)
     }
+
+    @Test
+    fun fallbackToAverageCurrentWhenInstantIsUnavailable() {
+        val normalizer = TelemetryNormalizer()
+        val ma = normalizer.normalizeCurrentMa(
+            rawCurrent = Int.MIN_VALUE,
+            rawAverageCurrent = 600_000,
+            statusCode = BatteryManager.BATTERY_STATUS_CHARGING,
+            isPluggedIn = true,
+            isUsbPlugged = true
+        )
+        assertEquals(600, ma)
+    }
 }

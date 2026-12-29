@@ -35,8 +35,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,6 +72,9 @@ fun HomeScreen(
     telemetry: BatteryTelemetry,
     settings: FluxChargeSettings,
     activeDecision: ChargeDecision,
+    canControlCharging: Boolean,
+    canLimitCurrent: Boolean,
+    canLimitVoltage: Boolean,
     trackerRunning: Boolean,
     trackerBackend: TrackerBackend,
     foregroundPackage: String?,
@@ -84,10 +91,23 @@ fun HomeScreen(
     onChangeThermalThreshold: (Float) -> Unit,
     onToggleCurrentLimiter: (Boolean) -> Unit,
     onChangeMaxCurrent: (Int) -> Unit,
+    onToggleVoltageLimiter: (Boolean) -> Unit,
+    onChangeMaxVoltage: (Int) -> Unit,
     onEmergencyReset: () -> Unit,
     contentPadding: PaddingValues
 ) {
     var gamePkgInput by rememberSaveable { mutableStateOf("") }
+    var draftStopLimit by remember { mutableIntStateOf(settings.stopLimitPercent) }
+    var draftResumeLimit by remember { mutableIntStateOf(settings.resumeHysteresisPercent) }
+    var draftThermalThreshold by remember { mutableFloatStateOf(settings.thermalBypassThresholdC) }
+    var draftMaxCurrentMa by remember { mutableIntStateOf(settings.maxChargeCurrentMa) }
+    var draftMaxVoltageMv by remember { mutableIntStateOf(settings.maxChargeVoltageMv) }
+
+    LaunchedEffect(settings.stopLimitPercent) { draftStopLimit = settings.stopLimitPercent }
+    LaunchedEffect(settings.resumeHysteresisPercent) { draftResumeLimit = settings.resumeHysteresisPercent }
+    LaunchedEffect(settings.thermalBypassThresholdC) { draftThermalThreshold = settings.thermalBypassThresholdC }
+    LaunchedEffect(settings.maxChargeCurrentMa) { draftMaxCurrentMa = settings.maxChargeCurrentMa }
+    LaunchedEffect(settings.maxChargeVoltageMv) { draftMaxVoltageMv = settings.maxChargeVoltageMv }
 
     val actionLabelRes = when (activeDecision.action) {
         ChargeAction.NORMAL_CHARGE -> R.string.action_normal
@@ -191,6 +211,17 @@ fun HomeScreen(
                     )
                 }
 
+                if (!canControlCharging && (!activeDecision.allowCharging || activeDecision.enableBypass)) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.warning_not_applied_no_root),
+                        style = TemplateTheme.CardSubtitleStyle.copy(
+                            color = TemplateTheme.StatusAmber,
+                            fontSize = 12.sp
+                        )
+                    )
+                }
+
                 if (lastControlLog.isNotBlank()) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
@@ -232,15 +263,18 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = stringResource(R.string.stop_limit_label, settings.stopLimitPercent),
+                    text = stringResource(R.string.stop_limit_label, draftStopLimit),
                     style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.PrimaryText)
                 )
                 Slider(
-                    value = settings.stopLimitPercent.toFloat(),
+                    value = draftStopLimit.toFloat(),
                     onValueChange = { v ->
                         val stop = v.roundToInt()
-                        val resume = settings.resumeHysteresisPercent.coerceAtMost(stop - 1)
-                        onChangeLimits(stop, resume)
+                        draftStopLimit = stop
+                        draftResumeLimit = draftResumeLimit.coerceAtMost(stop - 1)
+                    },
+                    onValueChangeFinished = {
+                        onChangeLimits(draftStopLimit, draftResumeLimit)
                     },
                     valueRange = 40f..100f,
                     steps = 59,
@@ -249,14 +283,17 @@ fun HomeScreen(
                 )
 
                 Text(
-                    text = stringResource(R.string.resume_limit_label, settings.resumeHysteresisPercent),
+                    text = stringResource(R.string.resume_limit_label, draftResumeLimit),
                     style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.SecondaryText)
                 )
-                val maxResume = (settings.stopLimitPercent - 1).coerceAtLeast(25).toFloat()
+                val maxResume = (draftStopLimit - 1).coerceAtLeast(25).toFloat()
                 Slider(
-                    value = settings.resumeHysteresisPercent.toFloat().coerceAtMost(maxResume),
+                    value = draftResumeLimit.toFloat().coerceAtMost(maxResume),
                     onValueChange = { v ->
-                        onChangeLimits(settings.stopLimitPercent, v.roundToInt())
+                        draftResumeLimit = v.roundToInt()
+                    },
+                    onValueChangeFinished = {
+                        onChangeLimits(draftStopLimit, draftResumeLimit)
                     },
                     valueRange = 20f..maxResume,
                     enabled = settings.chargeLimiterEnabled,
@@ -326,38 +363,40 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(
-                            R.string.tracker_active_label,
-                            stringResource(trackerBackend.labelRes)
-                        ),
-                        style = TemplateTheme.TechMonoStyle.copy(
-                            color = TemplateTheme.SecondaryText
-                        )
-                    )
-                    OutlinedButton(onClick = onToggleTracker) {
+                if (settings.gameBypassEnabled) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             text = stringResource(
-                                if (trackerRunning) R.string.btn_stop_tracker else R.string.btn_start_tracker
+                                R.string.tracker_active_label,
+                                stringResource(trackerBackend.labelRes)
                             ),
-                            fontSize = 12.sp
+                            style = TemplateTheme.TechMonoStyle.copy(
+                                color = TemplateTheme.SecondaryText
+                            )
+                        )
+                        OutlinedButton(onClick = onToggleTracker) {
+                            Text(
+                                text = stringResource(
+                                    if (trackerRunning) R.string.btn_stop_tracker else R.string.btn_start_tracker
+                                ),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    if (!foregroundPackage.isNullOrBlank()) {
+                        Text(
+                            text = foregroundPackage,
+                            style = TemplateTheme.TechMonoStyle.copy(
+                                fontSize = 11.sp,
+                                color = TemplateTheme.TertiaryText
+                            )
                         )
                     }
-                }
-                if (!foregroundPackage.isNullOrBlank()) {
-                    Text(
-                        text = foregroundPackage,
-                        style = TemplateTheme.TechMonoStyle.copy(
-                            fontSize = 11.sp,
-                            color = TemplateTheme.TertiaryText
-                        )
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -445,12 +484,13 @@ fun HomeScreen(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = stringResource(R.string.thermal_threshold_label, settings.thermalBypassThresholdC),
+                    text = stringResource(R.string.thermal_threshold_label, draftThermalThreshold),
                     style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.PrimaryText)
                 )
                 Slider(
-                    value = settings.thermalBypassThresholdC,
-                    onValueChange = { onChangeThermalThreshold((it * 2f).roundToInt() / 2f) },
+                    value = draftThermalThreshold,
+                    onValueChange = { draftThermalThreshold = (it * 2f).roundToInt() / 2f },
+                    onValueChangeFinished = { onChangeThermalThreshold(draftThermalThreshold) },
                     valueRange = 34f..50f,
                     enabled = settings.thermalBypassEnabled,
                     colors = sliderColors()
@@ -460,6 +500,7 @@ fun HomeScreen(
 
         // Current Limiter Card
         item {
+            val allowCurrentEdit = !telemetry.isPluggedIn
             SoftCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -480,24 +521,110 @@ fun HomeScreen(
                     Switch(
                         checked = settings.currentLimiterEnabled,
                         onCheckedChange = onToggleCurrentLimiter,
+                        enabled = allowCurrentEdit,
                         colors = switchColors()
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = stringResource(R.string.max_current_label, settings.maxChargeCurrentMa),
+                    text = stringResource(R.string.max_current_label, draftMaxCurrentMa),
                     style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.PrimaryText)
                 )
                 Slider(
-                    value = settings.maxChargeCurrentMa.toFloat(),
+                    value = draftMaxCurrentMa.toFloat(),
                     onValueChange = { v ->
-                        val stepped = ((v / 100f).roundToInt() * 100).coerceIn(300, 5000)
-                        onChangeMaxCurrent(stepped)
+                        draftMaxCurrentMa = ((v / 100f).roundToInt() * 100).coerceIn(300, 5000)
                     },
+                    onValueChangeFinished = { onChangeMaxCurrent(draftMaxCurrentMa) },
                     valueRange = 300f..5000f,
-                    enabled = settings.currentLimiterEnabled,
+                    enabled = settings.currentLimiterEnabled && allowCurrentEdit,
                     colors = sliderColors()
                 )
+                if (!allowCurrentEdit) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.hint_unplug_to_edit_limit),
+                        style = TemplateTheme.CardSubtitleStyle.copy(
+                            color = TemplateTheme.SecondaryText,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+                if (settings.currentLimiterEnabled && !canLimitCurrent) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.warning_current_limit_unavailable),
+                        style = TemplateTheme.CardSubtitleStyle.copy(
+                            color = TemplateTheme.StatusAmber,
+                            fontSize = 12.sp
+                        )
+                    )
+                }
+            }
+        }
+
+        // Voltage Limiter Card
+        item {
+            val allowVoltageEdit = !telemetry.isPluggedIn
+            SoftCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.section_voltage_limiter),
+                            style = TemplateTheme.SectionTitleStyle
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.voltage_limiter_desc),
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.voltageLimiterEnabled,
+                        onCheckedChange = onToggleVoltageLimiter,
+                        enabled = allowVoltageEdit,
+                        colors = switchColors()
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.max_voltage_label, draftMaxVoltageMv),
+                    style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.PrimaryText)
+                )
+                Slider(
+                    value = draftMaxVoltageMv.toFloat(),
+                    onValueChange = { v ->
+                        draftMaxVoltageMv = ((v / 25f).roundToInt() * 25).coerceIn(3900, 4450)
+                    },
+                    onValueChangeFinished = { onChangeMaxVoltage(draftMaxVoltageMv) },
+                    valueRange = 3900f..4450f,
+                    enabled = settings.voltageLimiterEnabled && allowVoltageEdit,
+                    colors = sliderColors()
+                )
+                if (!allowVoltageEdit) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.hint_unplug_to_edit_limit),
+                        style = TemplateTheme.CardSubtitleStyle.copy(
+                            color = TemplateTheme.SecondaryText,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+                if (settings.voltageLimiterEnabled && !canLimitVoltage) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.warning_voltage_limit_unavailable),
+                        style = TemplateTheme.CardSubtitleStyle.copy(
+                            color = TemplateTheme.StatusAmber,
+                            fontSize = 12.sp
+                        )
+                    )
+                }
             }
         }
 

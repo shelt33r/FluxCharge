@@ -53,14 +53,21 @@ data class FluxChargeSettings(
 
     // Bypass Charging
     val manualBypassEnabled: Boolean = false,
-    val gameBypassEnabled: Boolean = true,
+    val gameBypassEnabled: Boolean = false,
     val gamePackages: Set<String> = emptySet(),
-    val thermalBypassEnabled: Boolean = true,
-    val thermalBypassThresholdC: Float = 40f,
+    val thermalBypassEnabled: Boolean = false,
+    val thermalBypassThresholdC: Float = 45f,
 
     // Current Limiter
     val currentLimiterEnabled: Boolean = false,
     val maxChargeCurrentMa: Int = 1000,
+
+    // Voltage Limiter (safe Li-ion ceiling in mV)
+    val voltageLimiterEnabled: Boolean = false,
+    val maxChargeVoltageMv: Int = 4200,
+
+    // Preferred kernel switch override (null = auto)
+    val selectedSwitchPath: String? = null,
 
     // Smart Alarm Sync
     val smartAlarmSyncEnabled: Boolean = false,

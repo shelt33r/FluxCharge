@@ -75,9 +75,15 @@ class KernelNodeDetector(
 
     private suspend fun listSysfsFiles(): String {
         val privResult = privilegeManager.exec(
-            "find /sys/class/power_supply -maxdepth 2 \\( -type f -o -type l \\) 2>/dev/null"
+            "for f in " +
+                "/sys/class/power_supply/*/* " +
+                "/sys/devices/platform/charger/* " +
+                "/sys/devices/platform/mt_charger/* " +
+                "/proc/mtk_battery_cmd/*; do " +
+                "[ -e \"\$f\" ] && echo \"\$f\"; " +
+                "done; true"
         )
-        if (privResult.isSuccess && privResult.stdout.isNotBlank()) {
+        if (privResult.stdout.isNotBlank()) {
             return privResult.stdout
         }
 
@@ -98,8 +104,9 @@ class KernelNodeDetector(
     private suspend fun probeNodeWriteability(node: KernelNode): KernelNode {
         val p = shellQuote(node.path)
         // Non-destructive write check: read current value and write the exact same value back.
+        // Try directly first; if blocked (e.g. 0444 vendor_sysfs_*_supply), chmod 644 like ACC does.
         val script = "cur=$(cat $p 2>/dev/null | head -n 1); " +
-            "if [ -n \"\$cur\" ] && [ -w $p ] && printf '%s' \"\$cur\" > $p 2>/dev/null; then " +
+            "if [ -n \"\$cur\" ] && { printf '%s' \"\$cur\" > $p 2>/dev/null || { chmod 644 $p 2>/dev/null && printf '%s' \"\$cur\" > $p 2>/dev/null; }; }; then " +
             "echo \"RW:\$cur\"; " +
             "else " +
             "echo \"RO:\$cur\"; " +
@@ -131,5 +138,12 @@ class KernelNodeDetector(
 
     companion object {
         fun shellQuote(path: String): String = "'" + path.replace("'", "'\\''") + "'"
+
+        /** Builds a safe root shell command that unlocks 0444 sysfs nodes (like ACC) before writing. */
+        fun writeCmd(path: String, value: String): String {
+            val qPath = shellQuote(path)
+            val qVal = shellQuote(value)
+            return "(chmod 644 $qPath 2>/dev/null; printf '%s' $qVal > $qPath)"
+        }
     }
 }

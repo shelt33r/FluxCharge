@@ -154,4 +154,31 @@
     <string name="backup_export_ok">Настройки сохранены в JSON</string>
     <string name="backup_import_ok">Настройки успешно импортированы</string>
     <string name="backup_error">Ошибка обработки JSON</string>
+
+    <!-- First-launch Privilege Setup -->
+    <string name="setup_title">Настройка доступа</string>
+    <string name="setup_subtitle">Подключите способ привилегий, чтобы FluxCharge мог управлять лимитом заряда, обходным питанием и отслеживанием приложений.</string>
+    <string name="setup_status_nodes">Найдено узлов: %1$d (доступно для записи: %2$d)</string>
+    <string name="setup_badge_active">Активно</string>
+    <string name="setup_badge_recommended">Рекомендуется</string>
+    <string name="setup_root_title">Root-доступ</string>
+    <string name="setup_root_desc">Magisk, KernelSU, BakaSU или APatch. Нужен для записи в /sys/class/power_supply/ (ограничение заряда и bypass). После выдачи root полностью перезапустите приложение.</string>
+    <string name="privilege_root_restart_hint">Примечание: root-доступ появляется у приложения только после полного перезапуска.</string>
+    <string name="setup_btn_root">Проверить / запросить Root</string>
+    <string name="setup_shizuku_title">Shizuku</string>
+    <string name="setup_shizuku_desc">Телеметрия shell и отслеживание активного приложения без Root. Запись в узлы зарядки обычно требует Root.</string>
+    <string name="setup_adb_title">Локальный ADB (TCP/IP)</string>
+    <string name="setup_adb_desc">Подключение к беспроводной отладке на 127.0.0.1. Подходит для shell и трекинга; узлы зарядки обычно требуют Root.</string>
+    <string name="setup_btn_continue">Продолжить</string>
+    <string name="setup_btn_skip">Пропустить (только чтение)</string>
+    <string name="warning_not_applied_no_root">Политика активна только в UI — нужен Root и записываемый узел ядра, чтобы реально остановить зарядку.</string>
+    <string name="warning_current_limit_unavailable">На этом устройстве нет записываемого узла ограничения тока.</string>
+    <string name="section_voltage_limiter">Лимит напряжения</string>
+    <string name="voltage_limiter_desc">Ограничивает максимальный вольтаж зарядки (3900–4450 мВ) для продления ресурса и снижения нагрева.</string>
+    <string name="max_voltage_label">Макс. напряжение: %1$d мВ</string>
+    <string name="warning_voltage_limit_unavailable">На этом устройстве нет записываемого узла ограничения напряжения.</string>
+    <string name="hint_unplug_to_edit_limit">Отключите зарядку, чтобы изменить этот лимит.</string>
+    <string name="node_selected">Выбран</string>
+    <string name="btn_verify_node">Проверить все переключатели (по 3 сек)</string>
+    <string name="nodes_verifying">Проверка узлов…</string>
 </resources>

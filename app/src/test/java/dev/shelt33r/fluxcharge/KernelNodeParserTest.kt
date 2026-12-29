@@ -91,4 +91,29 @@ class KernelNodeParserTest {
         assertEquals(250, KernelNodeParser.validateCycleCount(25_000, 90f, fromAndroidApi = false))
         assertNull(KernelNodeParser.validateCycleCount(900_000, 90f, fromAndroidApi = false))
     }
+
+    @Test
+    fun parseSysfsListingRecognizesMultiVendorNodes() {
+        val listing = """
+            /sys/class/power_supply/battery/mmi_charging_enable
+            /sys/class/power_supply/battery/mtk_disable_charging
+            /sys/class/power_supply/charger/op_disable_charge
+            /sys/class/power_supply/battery/battery_input_suspend
+            /sys/class/power_supply/battery/restricted_current
+        """.trimIndent()
+
+        val detected = KernelNodeParser.parseSysfsListing(listing)
+        assertEquals("battery_input_suspend", detected.bypassNode?.name)
+        assertEquals("mmi_charging_enable", detected.switchNode?.name)
+        assertEquals("restricted_current", detected.currentLimitNode?.name)
+        assertEquals(5, detected.allNodes.size)
+    }
+
+    @Test
+    fun formatVoltageLimitClampsAndRespectsUnitScale() {
+        assertEquals("4200000", KernelNodeParser.formatVoltageLimitForKernel(4200, "4400000"))
+        assertEquals("4200", KernelNodeParser.formatVoltageLimitForKernel(4200, "4400"))
+        assertEquals("3900000", KernelNodeParser.formatVoltageLimitForKernel(3000, null))
+        assertEquals("4450000", KernelNodeParser.formatVoltageLimitForKernel(5000, "4400000"))
+    }
 }

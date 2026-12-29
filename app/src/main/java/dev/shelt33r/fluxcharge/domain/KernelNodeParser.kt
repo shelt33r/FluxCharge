@@ -17,23 +17,60 @@ object KernelNodeParser {
     )
 
     private val KNOWN_SPECS: Map<String, NodeSpec> = listOf(
-        // Bypass / input suspend nodes
+        // Bypass / input suspend nodes (incl. ACC MediaTek / platform paths)
         NodeSpec("input_suspend", NodeCapability.INPUT_SUSPEND, normalValue = "0", restrictValue = "1", priority = 100),
-        NodeSpec("batt_slate_mode", NodeCapability.INPUT_SUSPEND, normalValue = "0", restrictValue = "1", priority = 90),
+        NodeSpec("battery_input_suspend", NodeCapability.INPUT_SUSPEND, normalValue = "0", restrictValue = "1", priority = 95),
+        NodeSpec("bypass_charger", NodeCapability.INPUT_SUSPEND, normalValue = "0", restrictValue = "1", priority = 94),
+        NodeSpec("batt_slate_mode", NodeCapability.INPUT_SUSPEND, normalValue = "0", restrictValue = "1", priority = 92),
+        NodeSpec("charging_suspend", NodeCapability.INPUT_SUSPEND, normalValue = "0", restrictValue = "1", priority = 90),
+        NodeSpec("enable_hiz_mode", NodeCapability.INPUT_SUSPEND, normalValue = "0", restrictValue = "1", priority = 88),
+        NodeSpec("en_power_path", NodeCapability.INPUT_SUSPEND, normalValue = "1", restrictValue = "0", priority = 86),
 
         // Charge enable/disable switch nodes
         NodeSpec("charging_enabled", NodeCapability.CHARGE_SWITCH, normalValue = "1", restrictValue = "0", priority = 100),
-        NodeSpec("battery_charging_enabled", NodeCapability.CHARGE_SWITCH, normalValue = "1", restrictValue = "0", priority = 95),
+        NodeSpec("battery_charging_enabled", NodeCapability.CHARGE_SWITCH, normalValue = "1", restrictValue = "0", priority = 96),
+        NodeSpec("mmi_charging_enable", NodeCapability.CHARGE_SWITCH, normalValue = "1", restrictValue = "0", priority = 94),
+        NodeSpec("op_disable_charge", NodeCapability.CHARGE_SWITCH, normalValue = "0", restrictValue = "1", priority = 92),
+        NodeSpec("charge_enabled", NodeCapability.CHARGE_SWITCH, normalValue = "1", restrictValue = "0", priority = 90),
+        NodeSpec("chg_enable", NodeCapability.CHARGE_SWITCH, normalValue = "1", restrictValue = "0", priority = 88),
+        NodeSpec("charger_enabled", NodeCapability.CHARGE_SWITCH, normalValue = "1", restrictValue = "0", priority = 87),
+        NodeSpec("enable_charger", NodeCapability.CHARGE_SWITCH, normalValue = "1", restrictValue = "0", priority = 86),
         NodeSpec("charge_disable", NodeCapability.CHARGE_SWITCH, normalValue = "0", restrictValue = "1", priority = 85),
+        NodeSpec("disable_charging", NodeCapability.CHARGE_SWITCH, normalValue = "0", restrictValue = "1", priority = 84),
+        NodeSpec("mtk_disable_charging", NodeCapability.CHARGE_SWITCH, normalValue = "0", restrictValue = "1", priority = 83),
+        NodeSpec("restrict_chg", NodeCapability.CHARGE_SWITCH, normalValue = "0", restrictValue = "1", priority = 82),
+        NodeSpec("smartchg_stop_charging", NodeCapability.CHARGE_SWITCH, normalValue = "0", restrictValue = "1", priority = 81),
         NodeSpec("store_mode", NodeCapability.CHARGE_SWITCH, normalValue = "0", restrictValue = "1", priority = 80),
+        NodeSpec("bd_trickle_enable", NodeCapability.CHARGE_SWITCH, normalValue = "0", restrictValue = "1", priority = 78),
+        NodeSpec("vbus_disable", NodeCapability.CHARGE_SWITCH, normalValue = "0", restrictValue = "1", priority = 75),
+        NodeSpec("current_cmd", NodeCapability.CHARGE_SWITCH, normalValue = "0 0", restrictValue = "0 1", priority = 74),
 
         // Charge control limit
         NodeSpec("charge_control_limit", NodeCapability.CHARGE_CONTROL_LIMIT, normalValue = "0", restrictValue = "1", priority = 90),
 
-        // Current limit nodes
+        // Current limit nodes (incl. ACC / MediaTek / Qualcomm paths)
         NodeSpec("constant_charge_current_max", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 100),
+        NodeSpec("constant_charge_current", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 96),
+        NodeSpec("restricted_current", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 94),
+        NodeSpec("restrict_cur", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 92),
         NodeSpec("input_current_limit", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 90),
+        NodeSpec("input_current_max", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 88),
+        NodeSpec("fast_charge_current", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 86),
+        NodeSpec("thermal_input_current", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 85),
+        NodeSpec("fcc_override", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 84),
+        NodeSpec("batt_tune_chg_limit_cur", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 80),
+        NodeSpec("chg_current_limit", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 78),
+        NodeSpec("max_charge_current", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 76),
+        NodeSpec("charge_current_max", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 74),
+        NodeSpec("ctm_current_max", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 72),
+        NodeSpec("therm_icl_limit", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 71),
         NodeSpec("current_max", NodeCapability.CURRENT_LIMIT, normalValue = "", restrictValue = "", priority = 70),
+
+        // Voltage limit nodes (safe Li-ion ceiling in mV / µV)
+        NodeSpec("constant_charge_voltage_max", NodeCapability.VOLTAGE_LIMIT, normalValue = "", restrictValue = "", priority = 100),
+        NodeSpec("constant_charge_voltage", NodeCapability.VOLTAGE_LIMIT, normalValue = "", restrictValue = "", priority = 96),
+        NodeSpec("battery_voltage_max", NodeCapability.VOLTAGE_LIMIT, normalValue = "", restrictValue = "", priority = 90),
+        NodeSpec("voltage_max", NodeCapability.VOLTAGE_LIMIT, normalValue = "", restrictValue = "", priority = 80),
 
         // Battery health telemetry nodes
         NodeSpec("charge_full", NodeCapability.BATTERY_HEALTH, normalValue = "", restrictValue = "", priority = 100),
@@ -48,7 +85,12 @@ object KernelNodeParser {
         val nodes = rawListing
             .lineSequence()
             .map { it.trim() }
-            .filter { it.startsWith("/sys/class/power_supply/") && it.length > "/sys/class/power_supply/".length }
+            .filter {
+                it.startsWith("/sys/class/power_supply/") ||
+                    it.startsWith("/sys/devices/platform/charger/") ||
+                    it.startsWith("/sys/devices/platform/mt_charger/") ||
+                    it.startsWith("/proc/mtk_battery_cmd/")
+            }
             .distinct()
             .mapNotNull { path ->
                 val name = path.substringAfterLast('/')
@@ -72,6 +114,7 @@ object KernelNodeParser {
             switchNode = nodes.firstOrNull { it.capability == NodeCapability.CHARGE_SWITCH },
             bypassNode = nodes.firstOrNull { it.capability == NodeCapability.INPUT_SUSPEND },
             currentLimitNode = nodes.firstOrNull { it.capability == NodeCapability.CURRENT_LIMIT },
+            voltageLimitNode = nodes.firstOrNull { it.capability == NodeCapability.VOLTAGE_LIMIT },
             controlLimitNode = nodes.firstOrNull { it.capability == NodeCapability.CHARGE_CONTROL_LIMIT },
             chargeFullPath = nodes.firstOrNull { it.name == "charge_full" }?.path,
             chargeFullDesignPath = nodes.firstOrNull { it.name == "charge_full_design" }?.path,
@@ -94,6 +137,7 @@ object KernelNodeParser {
             switchNode = sorted.firstOrNull { it.capability == NodeCapability.CHARGE_SWITCH },
             bypassNode = sorted.firstOrNull { it.capability == NodeCapability.INPUT_SUSPEND },
             currentLimitNode = sorted.firstOrNull { it.capability == NodeCapability.CURRENT_LIMIT },
+            voltageLimitNode = sorted.firstOrNull { it.capability == NodeCapability.VOLTAGE_LIMIT },
             controlLimitNode = sorted.firstOrNull { it.capability == NodeCapability.CHARGE_CONTROL_LIMIT },
             chargeFullPath = sorted.firstOrNull { it.name == "charge_full" }?.path,
             chargeFullDesignPath = sorted.firstOrNull { it.name == "charge_full_design" }?.path,
@@ -177,13 +221,30 @@ object KernelNodeParser {
         }
     }
 
+    /**
+     * Formats a requested max charging voltage in mV (safely clamped to 3900..4450 mV).
+     * Defaults to µV (`limitMv * 1000`) unless [sampleRawValue] clearly indicates mV scale (`3000..6000`).
+     */
+    fun formatVoltageLimitForKernel(limitMv: Int, sampleRawValue: String?): String {
+        val clampedMv = limitMv.coerceIn(3_900, 4_450)
+        val sample = sampleRawValue?.trim()?.toLongOrNull()?.let(::abs)
+        val useMilliScale = sample != null && sample in 3_000L..6_000L
+        return if (useMilliScale) {
+            clampedMv.toString()
+        } else {
+            (clampedMv * 1_000L).toString()
+        }
+    }
+
     private fun supplyPreferenceScore(path: String): Int {
         val lower = path.lowercase()
         return when {
             lower.contains("/battery/") -> 100
             lower.contains("/bms/") -> 80
             lower.contains("/main/") -> 70
+            lower.contains("/charger/") -> 60
             lower.contains("/usb/") -> 50
+            lower.contains("/dc/") -> 45
             lower.contains("/ac/") -> 40
             else -> 10
         }

@@ -40,6 +40,7 @@ import dev.shelt33r.fluxcharge.ui.components.TemplateTopBar
 import dev.shelt33r.fluxcharge.ui.screens.AnalyticsScreen
 import dev.shelt33r.fluxcharge.ui.screens.HomeScreen
 import dev.shelt33r.fluxcharge.ui.screens.SettingsScreen
+import dev.shelt33r.fluxcharge.ui.screens.SetupScreen
 import dev.shelt33r.fluxcharge.ui.theme.BackdropGenerator
 import dev.shelt33r.fluxcharge.ui.theme.BackdropResult
 import dev.shelt33r.fluxcharge.ui.theme.TemplateAppTheme
@@ -80,6 +81,7 @@ class MainActivity : AppCompatActivity() {
             val alarmSyncStatus by viewModel.alarmSyncStatus.collectAsStateWithLifecycle()
             val lastControlLog by viewModel.lastControlLog.collectAsStateWithLifecycle()
             val isScanningNodes by viewModel.isScanningNodes.collectAsStateWithLifecycle()
+            val isVerifyingNode by viewModel.isVerifyingNode.collectAsStateWithLifecycle()
             val cycleHistory by viewModel.cycleHistory.collectAsStateWithLifecycle()
             val lastWatchdogResetMs by viewModel.lastWatchdogResetMs.collectAsStateWithLifecycle()
             val trackerRunning by viewModel.trackerRunning.collectAsStateWithLifecycle()
@@ -87,6 +89,7 @@ class MainActivity : AppCompatActivity() {
             val foregroundPackage by viewModel.foregroundPackage.collectAsStateWithLifecycle()
             val shellOutput by viewModel.shellOutput.collectAsStateWithLifecycle()
             val backupStatus by viewModel.backupStatus.collectAsStateWithLifecycle()
+            val setupCompleted by viewModel.setupCompleted.collectAsStateWithLifecycle()
 
             var selectedTab by rememberSaveable { mutableStateOf(TemplateTab.HOME) }
             var backdrop by remember { mutableStateOf<BackdropResult?>(null) }
@@ -149,101 +152,135 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
 
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        TemplateTopBar(
+                    when (setupCompleted) {
+                        null -> Unit
+                        false -> SetupScreen(
                             privilegeState = privilegeState,
-                            batteryPercent = telemetry.levelPercent,
-                            powerWatts = telemetry.powerWatts,
-                            bypassActive = activeDecision.enableBypass,
-                            onPrivilegeClick = { viewModel.refreshPrivilegesAndNodes() }
+                            detectedNodes = detectedNodes,
+                            onRequestRoot = viewModel::refreshPrivilegesAndNodes,
+                            onRequestShizuku = viewModel::requestShizukuPermission,
+                            onConnectAdb = viewModel::connectAdb,
+                            onContinue = viewModel::completeSetup
                         )
+                        true -> {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                TemplateTopBar(
+                                    privilegeState = privilegeState,
+                                    batteryPercent = telemetry.levelPercent,
+                                    powerWatts = telemetry.powerWatts,
+                                    bypassActive = activeDecision.enableBypass,
+                                    onPrivilegeClick = { viewModel.refreshPrivilegesAndNodes() }
+                                )
 
-                        Box(modifier = Modifier.weight(1f)) {
-                            val listPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 4.dp,
-                                bottom = 104.dp
-                            )
-                            Crossfade(targetState = selectedTab, label = "tabCrossfade") { tab ->
-                                when (tab) {
-                                    TemplateTab.HOME -> HomeScreen(
-                                        telemetry = telemetry,
-                                        settings = settings,
-                                        activeDecision = activeDecision,
-                                        trackerRunning = trackerRunning,
-                                        trackerBackend = trackerBackend,
-                                        foregroundPackage = foregroundPackage,
-                                        lastWatchdogResetMs = lastWatchdogResetMs,
-                                        lastControlLog = lastControlLog,
-                                        onToggleChargeLimiter = viewModel::setChargeLimiterEnabled,
-                                        onChangeLimits = viewModel::setStopAndResumeLimits,
-                                        onToggleManualBypass = viewModel::setManualBypassEnabled,
-                                        onToggleGameBypass = viewModel::setGameBypassEnabled,
-                                        onToggleTracker = viewModel::toggleTracker,
-                                        onAddGamePackage = viewModel::addGamePackage,
-                                        onRemoveGamePackage = viewModel::removeGamePackage,
-                                        onToggleThermalBypass = viewModel::setThermalBypassEnabled,
-                                        onChangeThermalThreshold = viewModel::setThermalBypassThresholdC,
-                                        onToggleCurrentLimiter = viewModel::setCurrentLimiterEnabled,
-                                        onChangeMaxCurrent = viewModel::setMaxChargeCurrentMa,
-                                        onEmergencyReset = viewModel::emergencyReset,
-                                        contentPadding = listPadding
+                                Box(modifier = Modifier.weight(1f)) {
+                                    val listPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 4.dp,
+                                        bottom = 104.dp
                                     )
-                                    TemplateTab.ANALYTICS -> AnalyticsScreen(
-                                        healthStats = healthStats,
-                                        alarmSyncStatus = alarmSyncStatus,
-                                        settings = settings,
-                                        telemetry = telemetry,
-                                        cycleHistory = cycleHistory,
-                                        onRefreshHealth = viewModel::refreshHealthStats,
-                                        onSaveSnapshot = viewModel::saveHealthSnapshot,
-                                        onClearHistory = viewModel::clearCycleHistory,
-                                        contentPadding = listPadding
-                                    )
-                                    TemplateTab.SETTINGS -> SettingsScreen(
-                                        settings = settings,
-                                        privilegeState = privilegeState,
-                                        detectedNodes = detectedNodes,
-                                        isScanningNodes = isScanningNodes,
-                                        shellOutput = shellOutput,
-                                        lastControlLog = lastControlLog,
-                                        backupStatus = backupStatus,
-                                        onRefreshPrivileges = viewModel::refreshPrivilegesAndNodes,
-                                        onRequestShizuku = viewModel::requestShizukuPermission,
-                                        onConnectAdb = viewModel::connectAdb,
-                                        onDisconnectAdb = viewModel::disconnectAdb,
-                                        onRunShellId = viewModel::runShellId,
-                                        onScanNodes = viewModel::scanNodes,
-                                        onEmergencyReset = viewModel::emergencyReset,
-                                        onToggleAlarmSync = viewModel::setSmartAlarmSyncEnabled,
-                                        onChangeAlarmLead = viewModel::setAlarmTopUpLeadMinutes,
-                                        onChangeAlarmHold = viewModel::setAlarmHoldPercent,
-                                        onSelectLanguage = viewModel::setLanguage,
-                                        onSelectFont = viewModel::setFontOption,
-                                        onToggleOled = viewModel::setOledMode,
-                                        onToggleBackdrop = viewModel::setStaticBackdrop,
-                                        onExportJson = {
-                                            exportLauncher.launch("fluxcharge-settings.json")
-                                        },
-                                        onImportJson = {
-                                            importLauncher.launch(arrayOf("application/json", "text/*"))
-                                        },
-                                        contentPadding = listPadding
-                                    )
+                                    Crossfade(targetState = selectedTab, label = "tabCrossfade") { tab ->
+                                        when (tab) {
+                                            TemplateTab.HOME -> HomeScreen(
+                                                telemetry = telemetry,
+                                                settings = settings,
+                                                activeDecision = activeDecision,
+                                                canControlCharging = privilegeState.mode == dev.shelt33r.fluxcharge.system.PrivilegeMode.ROOT &&
+                                                    detectedNodes.writableControlNodes.isNotEmpty(),
+                                                canLimitCurrent = privilegeState.mode == dev.shelt33r.fluxcharge.system.PrivilegeMode.ROOT &&
+                                                    detectedNodes.currentLimitNode?.writable == true,
+                                                canLimitVoltage = privilegeState.mode == dev.shelt33r.fluxcharge.system.PrivilegeMode.ROOT &&
+                                                    detectedNodes.voltageLimitNode?.writable == true,
+                                                trackerRunning = trackerRunning,
+                                                trackerBackend = trackerBackend,
+                                                foregroundPackage = foregroundPackage,
+                                                lastWatchdogResetMs = lastWatchdogResetMs,
+                                                lastControlLog = lastControlLog,
+                                                onToggleChargeLimiter = viewModel::setChargeLimiterEnabled,
+                                                onChangeLimits = viewModel::setStopAndResumeLimits,
+                                                onToggleManualBypass = viewModel::setManualBypassEnabled,
+                                                onToggleGameBypass = viewModel::setGameBypassEnabled,
+                                                onToggleTracker = viewModel::toggleTracker,
+                                                onAddGamePackage = viewModel::addGamePackage,
+                                                onRemoveGamePackage = viewModel::removeGamePackage,
+                                                onToggleThermalBypass = viewModel::setThermalBypassEnabled,
+                                                onChangeThermalThreshold = viewModel::setThermalBypassThresholdC,
+                                                onToggleCurrentLimiter = viewModel::setCurrentLimiterEnabled,
+                                                onChangeMaxCurrent = viewModel::setMaxChargeCurrentMa,
+                                                onToggleVoltageLimiter = viewModel::setVoltageLimiterEnabled,
+                                                onChangeMaxVoltage = viewModel::setMaxChargeVoltageMv,
+                                                onEmergencyReset = viewModel::emergencyReset,
+                                                contentPadding = listPadding
+                                            )
+                                            TemplateTab.ANALYTICS -> AnalyticsScreen(
+                                                healthStats = healthStats,
+                                                alarmSyncStatus = alarmSyncStatus,
+                                                settings = settings,
+                                                telemetry = telemetry,
+                                                cycleHistory = cycleHistory,
+                                                onRefreshHealth = viewModel::refreshHealthStats,
+                                                onSaveSnapshot = viewModel::saveHealthSnapshot,
+                                                onClearHistory = viewModel::clearCycleHistory,
+                                                contentPadding = listPadding
+                                            )
+                                            TemplateTab.SETTINGS -> SettingsScreen(
+                                                settings = settings,
+                                                privilegeState = privilegeState,
+                                                detectedNodes = detectedNodes,
+                                                isScanningNodes = isScanningNodes,
+                                                isVerifyingNode = isVerifyingNode,
+                                                shellOutput = shellOutput,
+                                                lastControlLog = lastControlLog,
+                                                backupStatus = backupStatus,
+                                                onRefreshPrivileges = viewModel::refreshPrivilegesAndNodes,
+                                                onRequestShizuku = viewModel::requestShizukuPermission,
+                                                onConnectAdb = viewModel::connectAdb,
+                                                onDisconnectAdb = viewModel::disconnectAdb,
+                                                onRunShellId = viewModel::runShellId,
+                                                onScanNodes = viewModel::scanNodes,
+                                                onVerifyNode = viewModel::verifyPrimaryNode,
+                                                onSelectSwitchPath = viewModel::selectSwitchPath,
+                                                onEmergencyReset = viewModel::emergencyReset,
+                                                onToggleAlarmSync = viewModel::setSmartAlarmSyncEnabled,
+                                                onChangeAlarmLead = viewModel::setAlarmTopUpLeadMinutes,
+                                                onChangeAlarmHold = viewModel::setAlarmHoldPercent,
+                                                onSelectLanguage = viewModel::setLanguage,
+                                                onSelectFont = viewModel::setFontOption,
+                                                onToggleOled = viewModel::setOledMode,
+                                                onToggleBackdrop = viewModel::setStaticBackdrop,
+                                                onExportJson = {
+                                                    exportLauncher.launch("fluxcharge-settings.json")
+                                                },
+                                                onImportJson = {
+                                                    importLauncher.launch(arrayOf("application/json", "text/*"))
+                                                },
+                                                contentPadding = listPadding
+                                            )
+                                        }
+                                    }
                                 }
                             }
+
+                            FloatingPillNavBar(
+                                selectedTab = selectedTab,
+                                onTabSelected = { selectedTab = it },
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
                         }
                     }
-
-                    FloatingPillNavBar(
-                        selectedTab = selectedTab,
-                        onTabSelected = { selectedTab = it },
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    )
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.setUiVisible(true)
+    }
+
+    override fun onStop() {
+        viewModel.setUiVisible(false)
+        super.onStop()
     }
 
     override fun onResume() {

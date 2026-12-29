@@ -154,4 +154,31 @@
     <string name="backup_export_ok">Settings exported to JSON</string>
     <string name="backup_import_ok">Settings imported successfully</string>
     <string name="backup_error">Failed to process JSON backup</string>
+
+    <!-- First-launch Privilege Setup -->
+    <string name="setup_title">Privilege Setup</string>
+    <string name="setup_subtitle">Connect a privileged backend so FluxCharge can control charging limits, bypass mode, and foreground app tracking.</string>
+    <string name="setup_status_nodes">Detected %1$d nodes (%2$d writable)</string>
+    <string name="setup_badge_active">Active</string>
+    <string name="setup_badge_recommended">Recommended</string>
+    <string name="setup_root_title">Root Access</string>
+    <string name="setup_root_desc">Magisk, KernelSU, BakaSU, or APatch. Required to write /sys/class/power_supply/ nodes for charge limiting and bypass charging. After granting root, fully restart the app.</string>
+    <string name="privilege_root_restart_hint">Note: Root access takes effect only after a full app restart.</string>
+    <string name="setup_btn_root">Check / Request Root</string>
+    <string name="setup_shizuku_title">Shizuku</string>
+    <string name="setup_shizuku_desc">Enables shell telemetry and foreground app tracking without Root. Writing kernel charge nodes usually requires Root.</string>
+    <string name="setup_adb_title">Local ADB (TCP/IP)</string>
+    <string name="setup_adb_desc">Connects to Wireless Debugging on 127.0.0.1. Useful for shell &amp; app tracking; kernel charge nodes usually require Root.</string>
+    <string name="setup_btn_continue">Continue</string>
+    <string name="setup_btn_skip">Skip for now (Read-only)</string>
+    <string name="warning_not_applied_no_root">Policy active in UI only — grant Root with a writable kernel node to apply to hardware.</string>
+    <string name="warning_current_limit_unavailable">No writable current-limit node found on this device.</string>
+    <string name="section_voltage_limiter">Voltage Limiter</string>
+    <string name="voltage_limiter_desc">Caps maximum charging voltage (3900–4450 mV) to reduce Li-ion wear and heat.</string>
+    <string name="max_voltage_label">Max voltage: %1$d mV</string>
+    <string name="warning_voltage_limit_unavailable">No writable voltage-limit node found on this device.</string>
+    <string name="hint_unplug_to_edit_limit">Unplug the charger to change this limit.</string>
+    <string name="node_selected">Active</string>
+    <string name="btn_verify_node">Verify switches (3s each)</string>
+    <string name="nodes_verifying">Testing switches…</string>
 </resources>

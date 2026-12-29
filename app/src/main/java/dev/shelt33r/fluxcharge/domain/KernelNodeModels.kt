@@ -4,6 +4,7 @@ enum class NodeCapability {
     CHARGE_SWITCH,
     INPUT_SUSPEND,
     CURRENT_LIMIT,
+    VOLTAGE_LIMIT,
     CHARGE_CONTROL_LIMIT,
     BATTERY_HEALTH
 }
@@ -22,6 +23,7 @@ data class DetectedNodes(
     val switchNode: KernelNode? = null,
     val bypassNode: KernelNode? = null,
     val currentLimitNode: KernelNode? = null,
+    val voltageLimitNode: KernelNode? = null,
     val controlLimitNode: KernelNode? = null,
     val chargeFullPath: String? = null,
     val chargeFullDesignPath: String? = null,
@@ -29,11 +31,26 @@ data class DetectedNodes(
     val allNodes: List<KernelNode> = emptyList()
 ) {
     val hasControlNode: Boolean
-        get() = switchNode != null || bypassNode != null || controlLimitNode != null || currentLimitNode != null
+        get() = switchNode != null || bypassNode != null || controlLimitNode != null ||
+            currentLimitNode != null || voltageLimitNode != null
 
     val writableControlNodes: List<KernelNode>
         get() = allNodes.filter {
             it.capability != NodeCapability.BATTERY_HEALTH && it.writable
+        }
+
+    val writableSwitchNodes: List<KernelNode>
+        get() = allNodes.filter {
+            it.writable && (
+                it.capability == NodeCapability.INPUT_SUSPEND ||
+                    it.capability == NodeCapability.CHARGE_SWITCH ||
+                    it.capability == NodeCapability.CHARGE_CONTROL_LIMIT
+                )
+        }
+
+    val writableCurrentLimitNodes: List<KernelNode>
+        get() = allNodes.filter {
+            it.writable && it.capability == NodeCapability.CURRENT_LIMIT
         }
 }
 

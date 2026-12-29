@@ -1,5 +1,6 @@
 package dev.shelt33r.fluxcharge.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,8 +24,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +57,7 @@ fun SettingsScreen(
     privilegeState: PrivilegeState,
     detectedNodes: DetectedNodes,
     isScanningNodes: Boolean,
+    isVerifyingNode: Boolean,
     shellOutput: String,
     lastControlLog: String,
     backupStatus: String?,
@@ -62,6 +67,8 @@ fun SettingsScreen(
     onDisconnectAdb: () -> Unit,
     onRunShellId: () -> Unit,
     onScanNodes: () -> Unit,
+    onVerifyNode: () -> Unit,
+    onSelectSwitchPath: (String?) -> Unit,
     onEmergencyReset: () -> Unit,
     onToggleAlarmSync: (Boolean) -> Unit,
     onChangeAlarmLead: (Int) -> Unit,
@@ -75,6 +82,11 @@ fun SettingsScreen(
     contentPadding: PaddingValues
 ) {
     var adbPortText by rememberSaveable { mutableStateOf(privilegeState.adbPort.toString()) }
+    var draftAlarmLead by remember { mutableIntStateOf(settings.alarmTopUpLeadMinutes) }
+    var draftAlarmHold by remember { mutableIntStateOf(settings.alarmHoldPercent) }
+
+    LaunchedEffect(settings.alarmTopUpLeadMinutes) { draftAlarmLead = settings.alarmTopUpLeadMinutes }
+    LaunchedEffect(settings.alarmHoldPercent) { draftAlarmHold = settings.alarmHoldPercent }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -90,6 +102,16 @@ fun SettingsScreen(
                     text = stringResource(privilegeState.statusDetailRes),
                     style = TemplateTheme.CardSubtitleStyle
                 )
+                if (!privilegeState.rootGranted) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.privilege_root_restart_hint),
+                        style = TemplateTheme.CardSubtitleStyle.copy(
+                            color = TemplateTheme.StatusAmber,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -182,6 +204,21 @@ fun SettingsScreen(
                     ),
                     style = TemplateTheme.CardSubtitleStyle
                 )
+                if (detectedNodes.writableControlNodes.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onVerifyNode,
+                        enabled = !isVerifyingNode && !isScanningNodes,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (isVerifyingNode) R.string.nodes_verifying else R.string.btn_verify_node
+                            ),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 if (detectedNodes.allNodes.isEmpty()) {
                     Text(
@@ -190,20 +227,35 @@ fun SettingsScreen(
                     )
                 } else {
                     detectedNodes.allNodes.forEach { node ->
+                        val isSelectableSwitch = node.writable && (
+                            node.capability == NodeCapability.INPUT_SUSPEND ||
+                                node.capability == NodeCapability.CHARGE_SWITCH ||
+                                node.capability == NodeCapability.CHARGE_CONTROL_LIMIT
+                            )
+                        val isSelected = settings.selectedSwitchPath == node.path
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp),
+                                .then(
+                                    if (isSelectableSwitch) {
+                                        Modifier.clickable(enabled = !isVerifyingNode && !isScanningNodes) {
+                                            onSelectSwitchPath(if (isSelected) null else node.path)
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .padding(vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = node.name,
+                                    text = if (isSelected) "● ${node.name}" else node.name,
                                     style = TemplateTheme.TechMonoStyle.copy(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = TemplateTheme.PrimaryText
+                                        color = if (isSelected) TemplateTheme.StatusGreen else TemplateTheme.PrimaryText
                                     )
                                 )
                                 Text(
@@ -217,7 +269,13 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             if (node.capability != NodeCapability.BATTERY_HEALTH) {
                                 CapsuleBadge(
-                                    text = stringResource(if (node.writable) R.string.node_rw else R.string.node_ro),
+                                    text = stringResource(
+                                        when {
+                                            isSelected -> R.string.node_selected
+                                            node.writable -> R.string.node_rw
+                                            else -> R.string.node_ro
+                                        }
+                                    ),
                                     dotColor = if (node.writable) TemplateTheme.StatusGreen else TemplateTheme.SecondaryText
                                 )
                             }
@@ -276,23 +334,25 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = stringResource(R.string.alarm_lead_label, settings.alarmTopUpLeadMinutes),
+                    text = stringResource(R.string.alarm_lead_label, draftAlarmLead),
                     style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.PrimaryText)
                 )
                 Slider(
-                    value = settings.alarmTopUpLeadMinutes.toFloat(),
-                    onValueChange = { onChangeAlarmLead(it.roundToInt()) },
+                    value = draftAlarmLead.toFloat(),
+                    onValueChange = { draftAlarmLead = it.roundToInt() },
+                    onValueChangeFinished = { onChangeAlarmLead(draftAlarmLead) },
                     valueRange = 10f..60f,
                     enabled = settings.smartAlarmSyncEnabled,
                     colors = sliderColors()
                 )
                 Text(
-                    text = stringResource(R.string.alarm_hold_label, settings.alarmHoldPercent),
+                    text = stringResource(R.string.alarm_hold_label, draftAlarmHold),
                     style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.SecondaryText)
                 )
                 Slider(
-                    value = settings.alarmHoldPercent.toFloat(),
-                    onValueChange = { onChangeAlarmHold(it.roundToInt()) },
+                    value = draftAlarmHold.toFloat(),
+                    onValueChange = { draftAlarmHold = it.roundToInt() },
+                    onValueChangeFinished = { onChangeAlarmHold(draftAlarmHold) },
                     valueRange = 50f..95f,
                     enabled = settings.smartAlarmSyncEnabled,
                     colors = sliderColors()

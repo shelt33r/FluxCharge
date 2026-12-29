@@ -34,11 +34,13 @@ class TelemetryNormalizer(
     private var lastPluggedIn: Boolean? = null
     private var lastStatusCode: Int? = null
 
+    @Synchronized
     fun normalizeVoltageMv(rawVoltage: Int): Int {
         if (rawVoltage == Int.MIN_VALUE || rawVoltage <= 0) return 0
         return if (abs(rawVoltage) > 100_000) rawVoltage / 1_000 else rawVoltage
     }
 
+    @Synchronized
     fun normalizeCurrentMa(
         rawCurrent: Int,
         rawAverageCurrent: Int = 0,
@@ -46,19 +48,23 @@ class TelemetryNormalizer(
         isPluggedIn: Boolean,
         isUsbPlugged: Boolean = false
     ): Int {
-        if (rawCurrent == Int.MIN_VALUE) return 0
+        val effectiveRawCurrent = when {
+            rawCurrent != Int.MIN_VALUE -> rawCurrent
+            rawAverageCurrent != Int.MIN_VALUE -> rawAverageCurrent
+            else -> return 0
+        }
 
-        if (abs(rawCurrent) > 10_000 || (rawAverageCurrent != Int.MIN_VALUE && abs(rawAverageCurrent) > 10_000)) {
+        if (abs(effectiveRawCurrent) > 10_000 || (rawAverageCurrent != Int.MIN_VALUE && abs(rawAverageCurrent) > 10_000)) {
             isMicroAmpsScale = true
-        } else if (isMicroAmpsScale == null && isUsbPlugged && abs(rawCurrent) > 3_000) {
+        } else if (isMicroAmpsScale == null && isUsbPlugged && abs(effectiveRawCurrent) > 3_000) {
             // Standard USB 2.0/3.0 PC ports cannot source/sink > 3 A; values > 3000 are µA.
             isMicroAmpsScale = true
         }
 
-        val unitCorrectedMa = if (isMicroAmpsScale == true || abs(rawCurrent) > 10_000) {
-            rawCurrent / 1_000
+        val unitCorrectedMa = if (isMicroAmpsScale == true || abs(effectiveRawCurrent) > 10_000) {
+            effectiveRawCurrent / 1_000
         } else {
-            rawCurrent
+            effectiveRawCurrent
         }
 
         val magMa = abs(unitCorrectedMa)
@@ -75,6 +81,7 @@ class TelemetryNormalizer(
         }
     }
 
+    @Synchronized
     fun smoothSample(
         sampleCurrentMa: Int,
         statusCode: Int,
@@ -109,6 +116,7 @@ class TelemetryNormalizer(
         return abs((voltageMv / 1000f) * (currentMa / 1000f))
     }
 
+    @Synchronized
     fun reset() {
         isMicroAmpsScale = null
         currentWindow.clear()
@@ -128,6 +136,7 @@ class BatteryTelemetryReader(private val context: Context) {
 
     private val normalizer = TelemetryNormalizer()
 
+    @Synchronized
     fun read(): BatteryTelemetry {
         val intent = runCatching {
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
