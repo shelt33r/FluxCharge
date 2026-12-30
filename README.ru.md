@@ -1,4 +1,6 @@
-[English](README.md) | **Русский**
+<p align="center">
+  <a href="README.md">English</a> | <b>Русский</b>
+</p>
 
 # FluxCharge
 ![FluxCharge](.github/assets/header.png)
