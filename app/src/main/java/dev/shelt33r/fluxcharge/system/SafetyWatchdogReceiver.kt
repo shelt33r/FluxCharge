@@ -14,8 +14,9 @@ import kotlinx.coroutines.launch
 /**
  * Safety Watchdog receiver.
  * Guarantees kernel charging nodes are reset to factory defaults
- * (`charging_enabled = 1`, `input_suspend = 0`, etc.) on boot, shutdown,
- * and package replacement so the device can never stay stuck in a paused state.
+ * (`charging_enabled = 1`, `input_suspend = 0`, etc.) during Direct Boot
+ * (`LOCKED_BOOT_COMPLETED`) and shutdown so the device can never stay stuck in a paused state.
+ * Post-boot monitoring and limit restoration are handled by [BootReceiver].
  */
 class SafetyWatchdogReceiver : BroadcastReceiver() {
 
@@ -61,11 +62,9 @@ class SafetyWatchdogReceiver : BroadcastReceiver() {
 
     companion object {
         private val WATCHDOG_ACTIONS = setOf(
-            Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_LOCKED_BOOT_COMPLETED,
             Intent.ACTION_SHUTDOWN,
-            "android.intent.action.QUICKBOOT_POWEROFF",
-            Intent.ACTION_MY_PACKAGE_REPLACED
+            "android.intent.action.QUICKBOOT_POWEROFF"
         )
     }
 }

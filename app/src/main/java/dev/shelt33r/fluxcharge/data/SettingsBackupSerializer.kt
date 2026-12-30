@@ -35,6 +35,7 @@ object SettingsBackupSerializer {
         root.put("bypassLowBatteryFloorPercent", settings.bypassLowBatteryFloorPercent)
         root.put("adaptiveSourceProfilesEnabled", settings.adaptiveSourceProfilesEnabled)
         root.put("policyNotificationEnabled", settings.policyNotificationEnabled)
+        root.put("startOnBootEnabled", settings.startOnBootEnabled)
 
         root.put("currentLimiterEnabled", settings.currentLimiterEnabled)
         root.put("maxChargeCurrentMa", settings.maxChargeCurrentMa)
@@ -87,6 +88,7 @@ object SettingsBackupSerializer {
             bypassLowBatteryFloorPercent = root.optInt("bypassLowBatteryFloorPercent", 15).coerceIn(10, 35),
             adaptiveSourceProfilesEnabled = root.optBoolean("adaptiveSourceProfilesEnabled", false),
             policyNotificationEnabled = root.optBoolean("policyNotificationEnabled", false),
+            startOnBootEnabled = root.optBoolean("startOnBootEnabled", true),
             currentLimiterEnabled = root.optBoolean("currentLimiterEnabled", false),
             maxChargeCurrentMa = root.optInt("maxChargeCurrentMa", 1000).coerceIn(300, 5000),
             voltageLimiterEnabled = root.optBoolean("voltageLimiterEnabled", false),

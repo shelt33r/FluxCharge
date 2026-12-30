@@ -53,6 +53,7 @@ class FluxChargePreferencesRepository(private val context: Context) {
             bypassLowBatteryFloorPercent = (prefs[KEY_BYPASS_LOW_BAT_PERCENT] ?: 15).coerceIn(10, 35),
             adaptiveSourceProfilesEnabled = prefs[KEY_ADAPTIVE_SOURCE_PROFILES] ?: false,
             policyNotificationEnabled = prefs[KEY_POLICY_NOTIFICATION_ENABLED] ?: false,
+            startOnBootEnabled = prefs[KEY_START_ON_BOOT] ?: true,
             currentLimiterEnabled = prefs[KEY_CURRENT_LIMITER_ENABLED] ?: false,
             maxChargeCurrentMa = (prefs[KEY_MAX_CURRENT_MA] ?: 1000).coerceIn(300, 5000),
             voltageLimiterEnabled = prefs[KEY_VOLTAGE_LIMITER_ENABLED] ?: false,
@@ -165,6 +166,10 @@ class FluxChargePreferencesRepository(private val context: Context) {
         context.fluxChargeDataStore.edit { it[KEY_POLICY_NOTIFICATION_ENABLED] = enabled }
     }
 
+    suspend fun setStartOnBootEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_START_ON_BOOT] = enabled }
+    }
+
     suspend fun setCurrentLimiterEnabled(enabled: Boolean) {
         context.fluxChargeDataStore.edit { it[KEY_CURRENT_LIMITER_ENABLED] = enabled }
     }
@@ -251,6 +256,7 @@ class FluxChargePreferencesRepository(private val context: Context) {
             prefs[KEY_BYPASS_LOW_BAT_PERCENT] = settings.bypassLowBatteryFloorPercent.coerceIn(10, 35)
             prefs[KEY_ADAPTIVE_SOURCE_PROFILES] = settings.adaptiveSourceProfilesEnabled
             prefs[KEY_POLICY_NOTIFICATION_ENABLED] = settings.policyNotificationEnabled
+            prefs[KEY_START_ON_BOOT] = settings.startOnBootEnabled
             prefs[KEY_CURRENT_LIMITER_ENABLED] = settings.currentLimiterEnabled
             prefs[KEY_MAX_CURRENT_MA] = settings.maxChargeCurrentMa.coerceIn(300, 5000)
             prefs[KEY_VOLTAGE_LIMITER_ENABLED] = settings.voltageLimiterEnabled
@@ -379,6 +385,7 @@ class FluxChargePreferencesRepository(private val context: Context) {
         val KEY_BYPASS_LOW_BAT_PERCENT = intPreferencesKey("bypass_low_bat_percent")
         val KEY_ADAPTIVE_SOURCE_PROFILES = booleanPreferencesKey("adaptive_source_profiles")
         val KEY_POLICY_NOTIFICATION_ENABLED = booleanPreferencesKey("policy_notification_enabled")
+        val KEY_START_ON_BOOT = booleanPreferencesKey("start_on_boot_enabled")
 
         val KEY_CURRENT_LIMITER_ENABLED = booleanPreferencesKey("current_limiter_enabled")
         val KEY_MAX_CURRENT_MA = intPreferencesKey("max_charge_current_ma")

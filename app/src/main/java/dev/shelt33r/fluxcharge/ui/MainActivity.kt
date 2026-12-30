@@ -1,8 +1,12 @@
 package dev.shelt33r.fluxcharge.ui
 
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -50,6 +54,7 @@ class MainActivity : AppCompatActivity() {
 
     private val viewModel: MainViewModel by viewModels()
     private var skipFirstResumeRefresh = true
+    private var batteryOptimizationIgnored by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (AppCompatDelegate.getApplicationLocales().isEmpty) {
@@ -70,6 +75,9 @@ class MainActivity : AppCompatActivity() {
             window.isStatusBarContrastEnforced = false
             window.isNavigationBarContrastEnforced = false
         }
+
+        batteryOptimizationIgnored = isIgnoringBatteryOptimizations()
+        requestIgnoreBatteryOptimizationsIfNeeded()
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -253,6 +261,9 @@ class MainActivity : AppCompatActivity() {
                                                 onChangeAlarmLead = viewModel::setAlarmTopUpLeadMinutes,
                                                 onChangeAlarmHold = viewModel::setAlarmHoldPercent,
                                                 onTogglePolicyNotification = viewModel::setPolicyNotificationEnabled,
+                                                onToggleStartOnBoot = viewModel::setStartOnBootEnabled,
+                                                batteryOptimizationIgnored = batteryOptimizationIgnored,
+                                                onRequestUnrestrictedBattery = ::openIgnoreBatteryOptimizations,
                                                 onSelectLanguage = viewModel::setLanguage,
                                                 onSelectFont = viewModel::setFontOption,
                                                 onToggleOled = viewModel::setOledMode,
@@ -294,10 +305,43 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        batteryOptimizationIgnored = isIgnoringBatteryOptimizations()
         if (skipFirstResumeRefresh) {
             skipFirstResumeRefresh = false
             return
         }
         viewModel.refreshPrivilegesLight()
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager ?: return false
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun requestIgnoreBatteryOptimizationsIfNeeded() {
+        if (isIgnoringBatteryOptimizations()) return
+        val prefs = getSharedPreferences(BATTERY_PREFS, MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_BATTERY_PROMPTED, false)) return
+        prefs.edit().putBoolean(KEY_BATTERY_PROMPTED, true).apply()
+        openIgnoreBatteryOptimizations()
+    }
+
+    private fun openIgnoreBatteryOptimizations() {
+        val directIntent = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:$packageName")
+        )
+        runCatching {
+            startActivity(directIntent)
+        }.onFailure {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        }
+    }
+
+    private companion object {
+        const val BATTERY_PREFS = "fluxcharge_ui_prefs"
+        const val KEY_BATTERY_PROMPTED = "battery_opt_prompted"
     }
 }

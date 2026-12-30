@@ -67,6 +67,9 @@ data class FluxChargeSettings(
     // Optional status notification when charging is restricted/bypassed
     val policyNotificationEnabled: Boolean = false,
 
+    // Automatically start charge monitor service after reboot or app update
+    val startOnBootEnabled: Boolean = true,
+
     // Current Limiter
     val currentLimiterEnabled: Boolean = false,
     val maxChargeCurrentMa: Int = 1000,

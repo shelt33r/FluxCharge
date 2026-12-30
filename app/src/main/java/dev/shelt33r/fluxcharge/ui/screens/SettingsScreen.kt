@@ -77,6 +77,9 @@ fun SettingsScreen(
     onChangeAlarmLead: (Int) -> Unit,
     onChangeAlarmHold: (Int) -> Unit,
     onTogglePolicyNotification: (Boolean) -> Unit,
+    onToggleStartOnBoot: (Boolean) -> Unit,
+    batteryOptimizationIgnored: Boolean,
+    onRequestUnrestrictedBattery: () -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectFont: (TemplateFontOption) -> Unit,
     onToggleOled: (Boolean) -> Unit,
@@ -377,6 +380,67 @@ fun SettingsScreen(
                     enabled = settings.smartAlarmSyncEnabled,
                     colors = sliderColors()
                 )
+            }
+        }
+
+        // Start on boot / Autostart
+        item {
+            SoftCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.start_on_boot_title),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TemplateTheme.PrimaryText
+                        )
+                        Text(
+                            text = stringResource(R.string.start_on_boot_desc),
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.startOnBootEnabled,
+                        onCheckedChange = onToggleStartOnBoot,
+                        colors = switchColors()
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = TemplateTheme.SecondaryText.copy(alpha = 0.16f))
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.battery_unrestricted_title),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TemplateTheme.PrimaryText
+                        )
+                        Text(
+                            text = stringResource(
+                                if (batteryOptimizationIgnored) {
+                                    R.string.battery_unrestricted_granted
+                                } else {
+                                    R.string.battery_unrestricted_desc
+                                }
+                            ),
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    if (!batteryOptimizationIgnored) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(onClick = onRequestUnrestrictedBattery) {
+                            Text(text = stringResource(R.string.battery_unrestricted_btn))
+                        }
+                    }
+                }
             }
         }
 

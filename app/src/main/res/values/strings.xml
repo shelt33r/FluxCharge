@@ -191,6 +191,17 @@
     <string name="adaptive_source_desc">Wireless: stricter 42°C thermal limit. USB PC: no redundant current cap.</string>
     <string name="policy_notif_title">Policy status notification</string>
     <string name="policy_notif_desc">Shows a silent notification with a quick Resume action while charging is restricted or bypassed.</string>
+    <string name="start_on_boot_title">Start on boot</string>
+    <string name="start_on_boot_desc">Automatically starts the charge monitor service after reboot or app update so limits stay active.</string>
+    <string name="battery_unrestricted_title">Unrestricted battery usage</string>
+    <string name="battery_unrestricted_desc">Prevents Android from killing the background monitor and resetting limits.</string>
+    <string name="battery_unrestricted_granted">Allowed (ignoring battery optimizations)</string>
+    <string name="battery_unrestricted_btn">Allow</string>
+    <string name="monitor_notif_channel_name">Charge monitor service</string>
+    <string name="monitor_notif_channel_desc">Keeps charging limits enforced in the background after reboot.</string>
+    <string name="monitor_notif_active">Monitoring active</string>
+    <string name="monitor_notif_limit">Limit %1$d%%</string>
+    <string name="monitor_notif_stop">Stop</string>
     <string name="notif_channel_name">Charging policy status</string>
     <string name="notif_policy_text">Tap Resume to restore normal charging immediately.</string>
     <string name="notif_action_resume">Resume</string>

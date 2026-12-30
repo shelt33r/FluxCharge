@@ -13,6 +13,7 @@ import dev.shelt33r.fluxcharge.data.CycleHistoryEntry
 import dev.shelt33r.fluxcharge.data.FluxChargeSettings
 import dev.shelt33r.fluxcharge.data.SettingsBackupSerializer
 import dev.shelt33r.fluxcharge.data.TemplateFontOption
+import dev.shelt33r.fluxcharge.system.ChargeMonitorService
 import dev.shelt33r.fluxcharge.system.QuickSettingsTileService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -285,6 +286,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.setPolicyNotificationEnabled(enabled)
             chargeController.evaluateAndApplyNow(forceWrite = false, refreshTelemetry = false)
+        }
+    }
+
+    fun setStartOnBootEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setStartOnBootEnabled(enabled)
+            if (enabled) {
+                ChargeMonitorService.start(app)
+            }
         }
     }
 
