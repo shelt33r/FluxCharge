@@ -1,5 +1,7 @@
 package dev.shelt33r.fluxcharge.system
 
+import android.content.ComponentName
+import android.content.Context
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -14,7 +16,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Quick Settings tile: "FluxCharge Bypass".
- * Toggles manual Bypass Charging state and immediately applies policy to kernel nodes.
+ * Toggles manual Bypass Charging state when Root + writable control nodes are available,
+ * and stays synchronized with in-app / watchdog state changes.
  */
 class QuickSettingsTileService : TileService() {
 
@@ -26,8 +29,9 @@ class QuickSettingsTileService : TileService() {
         if (!app.isContainerInitialized()) return
         tileScope.launch {
             runCatching {
+                val canControl = canControlCharging(app)
                 val active = app.container.preferencesRepository.settingsFlow.first().manualBypassEnabled
-                updateTileUi(active)
+                updateTileUi(active = active, available = canControl)
             }
         }
     }
@@ -38,10 +42,14 @@ class QuickSettingsTileService : TileService() {
         if (!app.isContainerInitialized()) return
         tileScope.launch {
             runCatching {
+                if (!canControlCharging(app)) {
+                    updateTileUi(active = false, available = false)
+                    return@runCatching
+                }
                 val repo = app.container.preferencesRepository
                 val next = !repo.settingsFlow.first().manualBypassEnabled
                 repo.setManualBypassEnabled(next)
-                updateTileUi(next)
+                updateTileUi(active = next, available = true)
                 app.container.chargeController.evaluateAndApplyNow(forceWrite = true)
             }
         }
@@ -52,16 +60,41 @@ class QuickSettingsTileService : TileService() {
         super.onDestroy()
     }
 
-    private fun updateTileUi(active: Boolean) {
+    private fun canControlCharging(app: FluxChargeApp): Boolean {
+        val isRoot = app.container.privilegeManager.privilegeState.value.mode == PrivilegeMode.ROOT
+        val hasWritable = app.container.chargeController.detectedNodes.value.writableSwitchNodes.isNotEmpty()
+        return isRoot && hasWritable
+    }
+
+    private fun updateTileUi(active: Boolean, available: Boolean) {
         runCatching {
             val tile = qsTile ?: return
-            tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            tile.state = when {
+                !available -> Tile.STATE_UNAVAILABLE
+                active -> Tile.STATE_ACTIVE
+                else -> Tile.STATE_INACTIVE
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 tile.subtitle = applicationContext.getString(
-                    if (active) R.string.tile_state_on else R.string.tile_state_off
+                    when {
+                        !available -> R.string.tile_state_unavailable
+                        active -> R.string.tile_state_on
+                        else -> R.string.tile_state_off
+                    }
                 )
             }
             tile.updateTile()
+        }
+    }
+
+    companion object {
+        fun requestSync(context: Context) {
+            runCatching {
+                requestListeningState(
+                    context.applicationContext,
+                    ComponentName(context.applicationContext, QuickSettingsTileService::class.java)
+                )
+            }
         }
     }
 }

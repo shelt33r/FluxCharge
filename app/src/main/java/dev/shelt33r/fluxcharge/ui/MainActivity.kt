@@ -82,7 +82,9 @@ class MainActivity : AppCompatActivity() {
             val lastControlLog by viewModel.lastControlLog.collectAsStateWithLifecycle()
             val isScanningNodes by viewModel.isScanningNodes.collectAsStateWithLifecycle()
             val isVerifyingNode by viewModel.isVerifyingNode.collectAsStateWithLifecycle()
+            val detectedMaxCurrentMa by viewModel.detectedMaxCurrentMa.collectAsStateWithLifecycle()
             val cycleHistory by viewModel.cycleHistory.collectAsStateWithLifecycle()
+            val sessionHistory by viewModel.sessionHistory.collectAsStateWithLifecycle()
             val lastWatchdogResetMs by viewModel.lastWatchdogResetMs.collectAsStateWithLifecycle()
             val trackerRunning by viewModel.trackerRunning.collectAsStateWithLifecycle()
             val trackerBackend by viewModel.trackerBackend.collectAsStateWithLifecycle()
@@ -191,6 +193,7 @@ class MainActivity : AppCompatActivity() {
                                                     detectedNodes.currentLimitNode?.writable == true,
                                                 canLimitVoltage = privilegeState.mode == dev.shelt33r.fluxcharge.system.PrivilegeMode.ROOT &&
                                                     detectedNodes.voltageLimitNode?.writable == true,
+                                                detectedMaxCurrentMa = detectedMaxCurrentMa,
                                                 trackerRunning = trackerRunning,
                                                 trackerBackend = trackerBackend,
                                                 foregroundPackage = foregroundPackage,
@@ -205,6 +208,9 @@ class MainActivity : AppCompatActivity() {
                                                 onRemoveGamePackage = viewModel::removeGamePackage,
                                                 onToggleThermalBypass = viewModel::setThermalBypassEnabled,
                                                 onChangeThermalThreshold = viewModel::setThermalBypassThresholdC,
+                                                onToggleBypassLowBatteryFloor = viewModel::setBypassLowBatteryFloorEnabled,
+                                                onChangeBypassLowBatteryFloor = viewModel::setBypassLowBatteryFloorPercent,
+                                                onToggleAdaptiveSourceProfiles = viewModel::setAdaptiveSourceProfilesEnabled,
                                                 onToggleCurrentLimiter = viewModel::setCurrentLimiterEnabled,
                                                 onChangeMaxCurrent = viewModel::setMaxChargeCurrentMa,
                                                 onToggleVoltageLimiter = viewModel::setVoltageLimiterEnabled,
@@ -218,9 +224,11 @@ class MainActivity : AppCompatActivity() {
                                                 settings = settings,
                                                 telemetry = telemetry,
                                                 cycleHistory = cycleHistory,
+                                                sessionHistory = sessionHistory,
                                                 onRefreshHealth = viewModel::refreshHealthStats,
                                                 onSaveSnapshot = viewModel::saveHealthSnapshot,
                                                 onClearHistory = viewModel::clearCycleHistory,
+                                                onClearSessions = viewModel::clearSessionHistory,
                                                 contentPadding = listPadding
                                             )
                                             TemplateTab.SETTINGS -> SettingsScreen(
@@ -244,6 +252,7 @@ class MainActivity : AppCompatActivity() {
                                                 onToggleAlarmSync = viewModel::setSmartAlarmSyncEnabled,
                                                 onChangeAlarmLead = viewModel::setAlarmTopUpLeadMinutes,
                                                 onChangeAlarmHold = viewModel::setAlarmHoldPercent,
+                                                onTogglePolicyNotification = viewModel::setPolicyNotificationEnabled,
                                                 onSelectLanguage = viewModel::setLanguage,
                                                 onSelectFont = viewModel::setFontOption,
                                                 onToggleOled = viewModel::setOledMode,
@@ -289,6 +298,6 @@ class MainActivity : AppCompatActivity() {
             skipFirstResumeRefresh = false
             return
         }
-        viewModel.refreshPrivilegesAndNodes()
+        viewModel.refreshPrivilegesLight()
     }
 }

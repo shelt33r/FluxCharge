@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -73,6 +76,7 @@ fun SettingsScreen(
     onToggleAlarmSync: (Boolean) -> Unit,
     onChangeAlarmLead: (Int) -> Unit,
     onChangeAlarmHold: (Int) -> Unit,
+    onTogglePolicyNotification: (Boolean) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectFont: (TemplateFontOption) -> Unit,
     onToggleOled: (Boolean) -> Unit,
@@ -211,11 +215,27 @@ fun SettingsScreen(
                         enabled = !isVerifyingNode && !isScanningNodes,
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        if (isVerifyingNode) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = TemplateTheme.Accent
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
                         Text(
                             text = stringResource(
                                 if (isVerifyingNode) R.string.nodes_verifying else R.string.btn_verify_node
                             ),
                             fontSize = 12.sp
+                        )
+                    }
+                    if (isVerifyingNode) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = TemplateTheme.Accent,
+                            trackColor = TemplateTheme.PillBackground
                         )
                     }
                 }
@@ -289,7 +309,7 @@ fun SettingsScreen(
                         text = lastControlLog,
                         style = TemplateTheme.TechMonoStyle.copy(
                             fontSize = 11.sp,
-                            color = TemplateTheme.TertiaryText
+                            color = if (isVerifyingNode) TemplateTheme.StatusAmber else TemplateTheme.TertiaryText
                         )
                     )
                 }
@@ -357,6 +377,35 @@ fun SettingsScreen(
                     enabled = settings.smartAlarmSyncEnabled,
                     colors = sliderColors()
                 )
+            }
+        }
+
+        // Policy Status Notification
+        item {
+            SoftCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.policy_notif_title),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TemplateTheme.PrimaryText
+                        )
+                        Text(
+                            text = stringResource(R.string.policy_notif_desc),
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.policyNotificationEnabled,
+                        onCheckedChange = onTogglePolicyNotification,
+                        colors = switchColors()
+                    )
+                }
             }
         }
 

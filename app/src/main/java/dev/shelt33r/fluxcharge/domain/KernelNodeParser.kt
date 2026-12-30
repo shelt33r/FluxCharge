@@ -166,7 +166,9 @@ object KernelNodeParser {
         healthPercent: Float?,
         fromAndroidApi: Boolean = false
     ): Int? {
-        if (raw == null || raw <= 0) return null
+        if (raw == null || raw < 0) return null
+        if (raw == 0) return if (fromAndroidApi) 0 else null
+        if (raw == 65_535 || raw == 65_534) return null
         val normalized = when {
             raw in 5_001..500_000 -> (raw / 100).takeIf { it in 1..5_000 } ?: return null
             raw > 500_000 -> return null
@@ -234,6 +236,30 @@ object KernelNodeParser {
         } else {
             (clampedMv * 1_000L).toString()
         }
+    }
+
+    /**
+     * Detects the device's factory maximum charging current in mA from discovered
+     * [NodeCapability.CURRENT_LIMIT] nodes, preferring [savedOriginals] so an already
+     * applied user limit is never mistaken for the hardware ceiling.
+     */
+    fun detectMaxCurrentMa(
+        nodes: DetectedNodes,
+        savedOriginals: Map<String, String> = emptyMap()
+    ): Int? {
+        val candidates = nodes.allNodes
+            .filter { it.capability == NodeCapability.CURRENT_LIMIT }
+            .mapNotNull { node ->
+                val raw = savedOriginals[node.path] ?: node.currentValue
+                val ma = normalizeMicroToMilli(raw) ?: return@mapNotNull null
+                if (ma in 500..15_000) node to ma else null
+            }
+        if (candidates.isEmpty()) return null
+        val batteryCandidates = candidates.filter { (node, _) ->
+            node.path.contains("/battery/", ignoreCase = true)
+        }
+        val pool = batteryCandidates.ifEmpty { candidates }
+        return pool.maxOf { (_, ma) -> ma }
     }
 
     private fun supplyPreferenceScore(path: String): Int {

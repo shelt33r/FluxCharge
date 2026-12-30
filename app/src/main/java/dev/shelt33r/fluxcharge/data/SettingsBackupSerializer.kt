@@ -31,6 +31,10 @@ object SettingsBackupSerializer {
         root.put("gamePackages", gamesArray)
         root.put("thermalBypassEnabled", settings.thermalBypassEnabled)
         root.put("thermalBypassThresholdC", settings.thermalBypassThresholdC.toDouble())
+        root.put("bypassLowBatteryFloorEnabled", settings.bypassLowBatteryFloorEnabled)
+        root.put("bypassLowBatteryFloorPercent", settings.bypassLowBatteryFloorPercent)
+        root.put("adaptiveSourceProfilesEnabled", settings.adaptiveSourceProfilesEnabled)
+        root.put("policyNotificationEnabled", settings.policyNotificationEnabled)
 
         root.put("currentLimiterEnabled", settings.currentLimiterEnabled)
         root.put("maxChargeCurrentMa", settings.maxChargeCurrentMa)
@@ -79,6 +83,10 @@ object SettingsBackupSerializer {
             gamePackages = gamesSet,
             thermalBypassEnabled = root.optBoolean("thermalBypassEnabled", false),
             thermalBypassThresholdC = root.optDouble("thermalBypassThresholdC", 45.0).toFloat().coerceIn(32f, 52f),
+            bypassLowBatteryFloorEnabled = root.optBoolean("bypassLowBatteryFloorEnabled", true),
+            bypassLowBatteryFloorPercent = root.optInt("bypassLowBatteryFloorPercent", 15).coerceIn(10, 35),
+            adaptiveSourceProfilesEnabled = root.optBoolean("adaptiveSourceProfilesEnabled", false),
+            policyNotificationEnabled = root.optBoolean("policyNotificationEnabled", false),
             currentLimiterEnabled = root.optBoolean("currentLimiterEnabled", false),
             maxChargeCurrentMa = root.optInt("maxChargeCurrentMa", 1000).coerceIn(300, 5000),
             voltageLimiterEnabled = root.optBoolean("voltageLimiterEnabled", false),

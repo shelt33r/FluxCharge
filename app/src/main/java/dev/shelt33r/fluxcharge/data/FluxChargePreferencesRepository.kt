@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.shelt33r.fluxcharge.domain.PowerSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -48,6 +49,10 @@ class FluxChargePreferencesRepository(private val context: Context) {
             gamePackages = prefs[KEY_GAME_PACKAGES] ?: emptySet(),
             thermalBypassEnabled = prefs[KEY_THERMAL_BYPASS_ENABLED] ?: false,
             thermalBypassThresholdC = (prefs[KEY_THERMAL_THRESHOLD] ?: 45f).coerceIn(32f, 52f),
+            bypassLowBatteryFloorEnabled = prefs[KEY_BYPASS_LOW_BAT_ENABLED] ?: true,
+            bypassLowBatteryFloorPercent = (prefs[KEY_BYPASS_LOW_BAT_PERCENT] ?: 15).coerceIn(10, 35),
+            adaptiveSourceProfilesEnabled = prefs[KEY_ADAPTIVE_SOURCE_PROFILES] ?: false,
+            policyNotificationEnabled = prefs[KEY_POLICY_NOTIFICATION_ENABLED] ?: false,
             currentLimiterEnabled = prefs[KEY_CURRENT_LIMITER_ENABLED] ?: false,
             maxChargeCurrentMa = (prefs[KEY_MAX_CURRENT_MA] ?: 1000).coerceIn(300, 5000),
             voltageLimiterEnabled = prefs[KEY_VOLTAGE_LIMITER_ENABLED] ?: false,
@@ -61,6 +66,10 @@ class FluxChargePreferencesRepository(private val context: Context) {
 
     val cycleHistoryFlow: Flow<List<CycleHistoryEntry>> = safeData.map { prefs ->
         parseCycleHistory(prefs[KEY_CYCLE_HISTORY_JSON])
+    }
+
+    val sessionHistoryFlow: Flow<List<ChargingSessionEntry>> = safeData.map { prefs ->
+        parseSessionHistory(prefs[KEY_SESSION_HISTORY_JSON])
     }
 
     val lastWatchdogResetMsFlow: Flow<Long> = safeData.map { prefs ->
@@ -140,6 +149,22 @@ class FluxChargePreferencesRepository(private val context: Context) {
         context.fluxChargeDataStore.edit { it[KEY_THERMAL_THRESHOLD] = tempC.coerceIn(32f, 52f) }
     }
 
+    suspend fun setBypassLowBatteryFloorEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_BYPASS_LOW_BAT_ENABLED] = enabled }
+    }
+
+    suspend fun setBypassLowBatteryFloorPercent(percent: Int) {
+        context.fluxChargeDataStore.edit { it[KEY_BYPASS_LOW_BAT_PERCENT] = percent.coerceIn(10, 35) }
+    }
+
+    suspend fun setAdaptiveSourceProfilesEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_ADAPTIVE_SOURCE_PROFILES] = enabled }
+    }
+
+    suspend fun setPolicyNotificationEnabled(enabled: Boolean) {
+        context.fluxChargeDataStore.edit { it[KEY_POLICY_NOTIFICATION_ENABLED] = enabled }
+    }
+
     suspend fun setCurrentLimiterEnabled(enabled: Boolean) {
         context.fluxChargeDataStore.edit { it[KEY_CURRENT_LIMITER_ENABLED] = enabled }
     }
@@ -192,6 +217,19 @@ class FluxChargePreferencesRepository(private val context: Context) {
         context.fluxChargeDataStore.edit { it.remove(KEY_CYCLE_HISTORY_JSON) }
     }
 
+    suspend fun appendSessionHistory(entry: ChargingSessionEntry) {
+        context.fluxChargeDataStore.edit { prefs ->
+            val current = parseSessionHistory(prefs[KEY_SESSION_HISTORY_JSON]).toMutableList()
+            current.add(0, entry)
+            val trimmed = current.take(MAX_SESSION_ENTRIES)
+            prefs[KEY_SESSION_HISTORY_JSON] = serializeSessionHistory(trimmed)
+        }
+    }
+
+    suspend fun clearSessionHistory() {
+        context.fluxChargeDataStore.edit { it.remove(KEY_SESSION_HISTORY_JSON) }
+    }
+
     suspend fun applyImportedSettings(settings: FluxChargeSettings) {
         val stop = settings.stopLimitPercent.coerceIn(30, 100)
         val resume = settings.resumeHysteresisPercent.coerceIn(10, (stop - 1).coerceAtLeast(10))
@@ -209,6 +247,10 @@ class FluxChargePreferencesRepository(private val context: Context) {
             prefs[KEY_GAME_PACKAGES] = settings.gamePackages
             prefs[KEY_THERMAL_BYPASS_ENABLED] = settings.thermalBypassEnabled
             prefs[KEY_THERMAL_THRESHOLD] = settings.thermalBypassThresholdC.coerceIn(32f, 52f)
+            prefs[KEY_BYPASS_LOW_BAT_ENABLED] = settings.bypassLowBatteryFloorEnabled
+            prefs[KEY_BYPASS_LOW_BAT_PERCENT] = settings.bypassLowBatteryFloorPercent.coerceIn(10, 35)
+            prefs[KEY_ADAPTIVE_SOURCE_PROFILES] = settings.adaptiveSourceProfilesEnabled
+            prefs[KEY_POLICY_NOTIFICATION_ENABLED] = settings.policyNotificationEnabled
             prefs[KEY_CURRENT_LIMITER_ENABLED] = settings.currentLimiterEnabled
             prefs[KEY_MAX_CURRENT_MA] = settings.maxChargeCurrentMa.coerceIn(300, 5000)
             prefs[KEY_VOLTAGE_LIMITER_ENABLED] = settings.voltageLimiterEnabled
@@ -271,8 +313,52 @@ class FluxChargePreferencesRepository(private val context: Context) {
         return arr.toString()
     }
 
+    private fun parseSessionHistory(raw: String?): List<ChargingSessionEntry> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val srcName = obj.optString("powerSource", PowerSource.NONE.name)
+                    val src = PowerSource.entries.firstOrNull { it.name == srcName } ?: PowerSource.NONE
+                    add(
+                        ChargingSessionEntry(
+                            startEpochMs = obj.optLong("startEpochMs", 0L),
+                            endEpochMs = obj.optLong("endEpochMs", 0L),
+                            startPercent = obj.optInt("startPercent", 0),
+                            endPercent = obj.optInt("endPercent", 0),
+                            peakWatts = obj.optDouble("peakWatts", 0.0).toFloat(),
+                            peakTempC = obj.optDouble("peakTempC", 0.0).toFloat(),
+                            thermalBypassTriggers = obj.optInt("thermalBypassTriggers", 0),
+                            powerSource = src
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun serializeSessionHistory(entries: List<ChargingSessionEntry>): String {
+        val arr = JSONArray()
+        for (entry in entries) {
+            val obj = JSONObject()
+            obj.put("startEpochMs", entry.startEpochMs)
+            obj.put("endEpochMs", entry.endEpochMs)
+            obj.put("startPercent", entry.startPercent)
+            obj.put("endPercent", entry.endPercent)
+            obj.put("peakWatts", entry.peakWatts.toDouble())
+            obj.put("peakTempC", entry.peakTempC.toDouble())
+            obj.put("thermalBypassTriggers", entry.thermalBypassTriggers)
+            obj.put("powerSource", entry.powerSource.name)
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
     private companion object {
         const val MAX_HISTORY_ENTRIES = 60
+        const val MAX_SESSION_ENTRIES = 30
 
         val KEY_LANGUAGE = stringPreferencesKey("language")
         val KEY_FONT_OPTION = stringPreferencesKey("font_option")
@@ -289,6 +375,10 @@ class FluxChargePreferencesRepository(private val context: Context) {
         val KEY_GAME_PACKAGES = stringSetPreferencesKey("game_packages")
         val KEY_THERMAL_BYPASS_ENABLED = booleanPreferencesKey("thermal_bypass_enabled")
         val KEY_THERMAL_THRESHOLD = floatPreferencesKey("thermal_bypass_threshold_c")
+        val KEY_BYPASS_LOW_BAT_ENABLED = booleanPreferencesKey("bypass_low_bat_enabled")
+        val KEY_BYPASS_LOW_BAT_PERCENT = intPreferencesKey("bypass_low_bat_percent")
+        val KEY_ADAPTIVE_SOURCE_PROFILES = booleanPreferencesKey("adaptive_source_profiles")
+        val KEY_POLICY_NOTIFICATION_ENABLED = booleanPreferencesKey("policy_notification_enabled")
 
         val KEY_CURRENT_LIMITER_ENABLED = booleanPreferencesKey("current_limiter_enabled")
         val KEY_MAX_CURRENT_MA = intPreferencesKey("max_charge_current_ma")
@@ -301,6 +391,7 @@ class FluxChargePreferencesRepository(private val context: Context) {
         val KEY_ALARM_HOLD_PERCENT = intPreferencesKey("alarm_hold_percent")
 
         val KEY_CYCLE_HISTORY_JSON = stringPreferencesKey("cycle_history_json")
+        val KEY_SESSION_HISTORY_JSON = stringPreferencesKey("session_history_json")
         val KEY_LAST_WATCHDOG_RESET_MS = longPreferencesKey("last_watchdog_reset_ms")
         val KEY_SETUP_COMPLETED = booleanPreferencesKey("setup_completed")
     }

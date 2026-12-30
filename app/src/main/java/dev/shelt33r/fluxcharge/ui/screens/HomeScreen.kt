@@ -75,6 +75,7 @@ fun HomeScreen(
     canControlCharging: Boolean,
     canLimitCurrent: Boolean,
     canLimitVoltage: Boolean,
+    detectedMaxCurrentMa: Int?,
     trackerRunning: Boolean,
     trackerBackend: TrackerBackend,
     foregroundPackage: String?,
@@ -89,6 +90,9 @@ fun HomeScreen(
     onRemoveGamePackage: (String) -> Unit,
     onToggleThermalBypass: (Boolean) -> Unit,
     onChangeThermalThreshold: (Float) -> Unit,
+    onToggleBypassLowBatteryFloor: (Boolean) -> Unit,
+    onChangeBypassLowBatteryFloor: (Int) -> Unit,
+    onToggleAdaptiveSourceProfiles: (Boolean) -> Unit,
     onToggleCurrentLimiter: (Boolean) -> Unit,
     onChangeMaxCurrent: (Int) -> Unit,
     onToggleVoltageLimiter: (Boolean) -> Unit,
@@ -100,12 +104,14 @@ fun HomeScreen(
     var draftStopLimit by remember { mutableIntStateOf(settings.stopLimitPercent) }
     var draftResumeLimit by remember { mutableIntStateOf(settings.resumeHysteresisPercent) }
     var draftThermalThreshold by remember { mutableFloatStateOf(settings.thermalBypassThresholdC) }
+    var draftLowBatFloor by remember { mutableIntStateOf(settings.bypassLowBatteryFloorPercent) }
     var draftMaxCurrentMa by remember { mutableIntStateOf(settings.maxChargeCurrentMa) }
     var draftMaxVoltageMv by remember { mutableIntStateOf(settings.maxChargeVoltageMv) }
 
     LaunchedEffect(settings.stopLimitPercent) { draftStopLimit = settings.stopLimitPercent }
     LaunchedEffect(settings.resumeHysteresisPercent) { draftResumeLimit = settings.resumeHysteresisPercent }
     LaunchedEffect(settings.thermalBypassThresholdC) { draftThermalThreshold = settings.thermalBypassThresholdC }
+    LaunchedEffect(settings.bypassLowBatteryFloorPercent) { draftLowBatFloor = settings.bypassLowBatteryFloorPercent }
     LaunchedEffect(settings.maxChargeCurrentMa) { draftMaxCurrentMa = settings.maxChargeCurrentMa }
     LaunchedEffect(settings.maxChargeVoltageMv) { draftMaxVoltageMv = settings.maxChargeVoltageMv }
 
@@ -115,6 +121,8 @@ fun HomeScreen(
         ChargeAction.BYPASS_MANUAL -> R.string.action_bypass_manual
         ChargeAction.BYPASS_GAME -> R.string.action_bypass_game
         ChargeAction.BYPASS_THERMAL -> R.string.action_bypass_thermal
+        ChargeAction.EMERGENCY_THERMAL -> R.string.action_emergency_thermal
+        ChargeAction.LOW_BATTERY_SAFETY -> R.string.action_low_battery_safety
         ChargeAction.ALARM_HOLD -> R.string.action_alarm_hold
         ChargeAction.ALARM_TOP_UP -> R.string.action_alarm_top_up
     }
@@ -237,6 +245,7 @@ fun HomeScreen(
 
         // Charge Limiter Card
         item {
+            val allowChargeLimitEdit = !telemetry.isPluggedIn
             SoftCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -257,6 +266,7 @@ fun HomeScreen(
                     Switch(
                         checked = settings.chargeLimiterEnabled,
                         onCheckedChange = onToggleChargeLimiter,
+                        enabled = allowChargeLimitEdit,
                         colors = switchColors()
                     )
                 }
@@ -278,7 +288,7 @@ fun HomeScreen(
                     },
                     valueRange = 40f..100f,
                     steps = 59,
-                    enabled = settings.chargeLimiterEnabled,
+                    enabled = settings.chargeLimiterEnabled && allowChargeLimitEdit,
                     colors = sliderColors()
                 )
 
@@ -296,9 +306,19 @@ fun HomeScreen(
                         onChangeLimits(draftStopLimit, draftResumeLimit)
                     },
                     valueRange = 20f..maxResume,
-                    enabled = settings.chargeLimiterEnabled,
+                    enabled = settings.chargeLimiterEnabled && allowChargeLimitEdit,
                     colors = sliderColors()
                 )
+                if (!allowChargeLimitEdit) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.hint_unplug_to_edit_limit),
+                        style = TemplateTheme.CardSubtitleStyle.copy(
+                            color = TemplateTheme.SecondaryText,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
             }
         }
 
@@ -495,12 +515,87 @@ fun HomeScreen(
                     enabled = settings.thermalBypassEnabled,
                     colors = sliderColors()
                 )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = TemplateTheme.DividerColor
+                )
+
+                // Low-Battery Safety Floor (for Bypass)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.bypass_low_bat_title),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TemplateTheme.PrimaryText
+                        )
+                        Text(
+                            text = stringResource(R.string.bypass_low_bat_desc),
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.bypassLowBatteryFloorEnabled,
+                        onCheckedChange = onToggleBypassLowBatteryFloor,
+                        colors = switchColors()
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.bypass_low_bat_label, draftLowBatFloor),
+                    style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.PrimaryText)
+                )
+                Slider(
+                    value = draftLowBatFloor.toFloat(),
+                    onValueChange = { draftLowBatFloor = it.roundToInt() },
+                    onValueChangeFinished = { onChangeBypassLowBatteryFloor(draftLowBatFloor) },
+                    valueRange = 10f..35f,
+                    enabled = settings.bypassLowBatteryFloorEnabled,
+                    colors = sliderColors()
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = TemplateTheme.DividerColor
+                )
+
+                // Adaptive Power Source Profiles (AC / USB / Wireless)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.adaptive_source_title),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TemplateTheme.PrimaryText
+                        )
+                        Text(
+                            text = stringResource(R.string.adaptive_source_desc),
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.adaptiveSourceProfilesEnabled,
+                        onCheckedChange = onToggleAdaptiveSourceProfiles,
+                        colors = switchColors()
+                    )
+                }
             }
         }
 
         // Current Limiter Card
         item {
             val allowCurrentEdit = !telemetry.isPluggedIn
+            val maxSliderMa = (detectedMaxCurrentMa ?: 5000).coerceIn(500, 12000)
+            val displayCurrentMa = draftMaxCurrentMa.coerceIn(300, maxSliderMa)
             SoftCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -527,19 +622,28 @@ fun HomeScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = stringResource(R.string.max_current_label, draftMaxCurrentMa),
+                    text = stringResource(R.string.max_current_label, displayCurrentMa),
                     style = TemplateTheme.TechMonoStyle.copy(color = TemplateTheme.PrimaryText)
                 )
                 Slider(
-                    value = draftMaxCurrentMa.toFloat(),
+                    value = displayCurrentMa.toFloat(),
                     onValueChange = { v ->
-                        draftMaxCurrentMa = ((v / 100f).roundToInt() * 100).coerceIn(300, 5000)
+                        draftMaxCurrentMa = ((v / 100f).roundToInt() * 100).coerceIn(300, maxSliderMa)
                     },
-                    onValueChangeFinished = { onChangeMaxCurrent(draftMaxCurrentMa) },
-                    valueRange = 300f..5000f,
+                    onValueChangeFinished = { onChangeMaxCurrent(draftMaxCurrentMa.coerceIn(300, maxSliderMa)) },
+                    valueRange = 300f..maxSliderMa.toFloat(),
                     enabled = settings.currentLimiterEnabled && allowCurrentEdit,
                     colors = sliderColors()
                 )
+                if (detectedMaxCurrentMa != null) {
+                    Text(
+                        text = stringResource(R.string.detected_max_current_label, detectedMaxCurrentMa),
+                        style = TemplateTheme.TechMonoStyle.copy(
+                            color = TemplateTheme.TertiaryText,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
                 if (!allowCurrentEdit) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(

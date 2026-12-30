@@ -51,15 +51,16 @@ class KernelNodeDetector(
         val designPath = nodes.chargeFullDesignPath ?: "/sys/class/power_supply/battery/charge_full_design"
         val cyclePath = nodes.cycleCountPath ?: "/sys/class/power_supply/battery/cycle_count"
 
-        val fullRaw = readSysfs(fullPath)
-        val designRaw = readSysfs(designPath)
-        val cycleRaw = readSysfs(cyclePath)
+        val values = readSysfsBatch(listOf(fullPath, designPath, cyclePath))
+        val fullRaw = values[fullPath]
+        val designRaw = values[designPath]
+        val cycleRaw = values[cyclePath]
 
         val apiCycleCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && context != null) {
             runCatching {
                 val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 val count = intent?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1) ?: -1
-                count.takeIf { it > 0 }
+                count.takeIf { it >= 0 }
             }.getOrNull()
         } else {
             null
@@ -120,6 +121,42 @@ class KernelNodeDetector(
         } else {
             node.copy(writable = false, currentValue = readSysfs(node.path))
         }
+    }
+
+    suspend fun readSysfsBatch(paths: List<String>): Map<String, String?> = withContext(Dispatchers.IO) {
+        if (paths.isEmpty()) return@withContext emptyMap()
+        val result = LinkedHashMap<String, String?>(paths.size)
+        val needPriv = mutableListOf<String>()
+        for (path in paths.distinct()) {
+            val direct = runCatching {
+                val f = File(path)
+                if (f.exists() && f.canRead()) f.readText().trim().takeIf { it.isNotEmpty() } else null
+            }.getOrNull()
+            if (direct != null) {
+                result[path] = direct
+            } else {
+                result[path] = null
+                needPriv += path
+            }
+        }
+        if (needPriv.isNotEmpty() && privilegeManager.privilegeState.value.mode != PrivilegeMode.STANDARD) {
+            val quotedPaths = needPriv.joinToString(" ") { shellQuote(it) }
+            val script = "for p in $quotedPaths; do printf '%s\\t%s\\n' \"\$p\" \"\$(cat \"\$p\" 2>/dev/null | head -n 1)\"; done"
+            val res = privilegeManager.exec(script)
+            if (res.stdout.isNotBlank()) {
+                for (line in res.stdout.lineSequence()) {
+                    val tabIdx = line.indexOf('\t')
+                    if (tabIdx > 0) {
+                        val p = line.substring(0, tabIdx)
+                        val v = line.substring(tabIdx + 1).trim().takeIf { it.isNotEmpty() }
+                        if (result.containsKey(p)) {
+                            result[p] = v
+                        }
+                    }
+                }
+            }
+        }
+        result
     }
 
     suspend fun readSysfs(path: String): String? = withContext(Dispatchers.IO) {

@@ -8,10 +8,12 @@ import androidx.lifecycle.viewModelScope
 import dev.shelt33r.fluxcharge.FluxChargeApp
 import dev.shelt33r.fluxcharge.R
 import dev.shelt33r.fluxcharge.data.AppLanguage
+import dev.shelt33r.fluxcharge.data.ChargingSessionEntry
 import dev.shelt33r.fluxcharge.data.CycleHistoryEntry
 import dev.shelt33r.fluxcharge.data.FluxChargeSettings
 import dev.shelt33r.fluxcharge.data.SettingsBackupSerializer
 import dev.shelt33r.fluxcharge.data.TemplateFontOption
+import dev.shelt33r.fluxcharge.system.QuickSettingsTileService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,6 +38,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val cycleHistory: StateFlow<List<CycleHistoryEntry>> = repo.cycleHistoryFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val sessionHistory: StateFlow<List<ChargingSessionEntry>> = repo.sessionHistoryFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -66,6 +74,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val lastControlLog = chargeController.lastControlLog
     val isScanningNodes = chargeController.isScanningNodes
     val isVerifyingNode = chargeController.isVerifyingNode
+    val detectedMaxCurrentMa = chargeController.detectedMaxCurrentMa
 
     private val _shellOutput = MutableStateFlow("")
     val shellOutput: StateFlow<String> = _shellOutput.asStateFlow()
@@ -77,6 +86,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             privilegeManager.refreshPrivileges()
             chargeController.scanNodesAndHealth()
+            chargeController.evaluateAndApplyNow(forceWrite = false)
+            QuickSettingsTileService.requestSync(app)
+        }
+    }
+
+    /**
+     * Light resume check: avoids heavy per-node write probing on every Activity resume.
+     * Full scan runs only when no nodes are cached or the privilege mode actually changed.
+     */
+    fun refreshPrivilegesLight() {
+        viewModelScope.launch {
+            val prevMode = privilegeManager.privilegeState.value.mode
+            val newState = privilegeManager.refreshPrivileges()
+            if (chargeController.detectedNodes.value.allNodes.isEmpty() || newState.mode != prevMode) {
+                chargeController.scanNodesAndHealth()
+            }
             chargeController.evaluateAndApplyNow(forceWrite = false)
         }
     }
@@ -119,6 +144,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearCycleHistory() {
         viewModelScope.launch {
             repo.clearCycleHistory()
+        }
+    }
+
+    fun clearSessionHistory() {
+        viewModelScope.launch {
+            repo.clearSessionHistory()
         }
     }
 
@@ -180,6 +211,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setManualBypassEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repo.setManualBypassEnabled(enabled)
+            QuickSettingsTileService.requestSync(app)
             chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
         }
     }
@@ -225,6 +257,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.setThermalBypassThresholdC(tempC)
             chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
+        }
+    }
+
+    fun setBypassLowBatteryFloorEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setBypassLowBatteryFloorEnabled(enabled)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
+        }
+    }
+
+    fun setBypassLowBatteryFloorPercent(percent: Int) {
+        viewModelScope.launch {
+            repo.setBypassLowBatteryFloorPercent(percent)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
+        }
+    }
+
+    fun setAdaptiveSourceProfilesEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setAdaptiveSourceProfilesEnabled(enabled)
+            chargeController.evaluateAndApplyNow(forceWrite = true, refreshTelemetry = false)
+        }
+    }
+
+    fun setPolicyNotificationEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setPolicyNotificationEnabled(enabled)
+            chargeController.evaluateAndApplyNow(forceWrite = false, refreshTelemetry = false)
         }
     }
 

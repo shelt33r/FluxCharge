@@ -29,11 +29,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.shelt33r.fluxcharge.R
+import dev.shelt33r.fluxcharge.data.ChargingSessionEntry
 import dev.shelt33r.fluxcharge.data.CycleHistoryEntry
 import dev.shelt33r.fluxcharge.data.FluxChargeSettings
 import dev.shelt33r.fluxcharge.domain.AlarmSyncPhase
 import dev.shelt33r.fluxcharge.domain.AlarmSyncStatus
 import dev.shelt33r.fluxcharge.domain.BatteryHealthStats
+import dev.shelt33r.fluxcharge.domain.PowerSource
 import dev.shelt33r.fluxcharge.system.BatteryTelemetry
 import dev.shelt33r.fluxcharge.ui.components.CapsuleBadge
 import dev.shelt33r.fluxcharge.ui.components.SectionHeader
@@ -50,9 +52,11 @@ fun AnalyticsScreen(
     settings: FluxChargeSettings,
     telemetry: BatteryTelemetry,
     cycleHistory: List<CycleHistoryEntry>,
+    sessionHistory: List<ChargingSessionEntry>,
     onRefreshHealth: () -> Unit,
     onSaveSnapshot: () -> Unit,
     onClearHistory: () -> Unit,
+    onClearSessions: () -> Unit,
     contentPadding: PaddingValues
 ) {
     val unavailable = stringResource(R.string.value_unavailable)
@@ -262,6 +266,83 @@ fun AnalyticsScreen(
                         )
                         Text(
                             text = "${String.format(Locale.US, "%.1f", entry.peakTempC)}°C",
+                            style = TemplateTheme.TechMonoStyle.copy(
+                                fontSize = 11.sp,
+                                color = TemplateTheme.TertiaryText
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Charging Sessions Card (Zero-Overhead event-driven log)
+        item {
+            Spacer(modifier = Modifier.height(4.dp))
+            SoftCard {
+                SectionHeader(
+                    title = stringResource(R.string.section_charging_sessions),
+                    trailing = {
+                        if (sessionHistory.isNotEmpty()) {
+                            TextButton(onClick = onClearSessions) {
+                                Text(
+                                    text = stringResource(R.string.btn_clear_history),
+                                    color = TemplateTheme.Accent,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                )
+                if (sessionHistory.isEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.sessions_empty),
+                        style = TemplateTheme.CardSubtitleStyle
+                    )
+                }
+            }
+        }
+
+        items(sessionHistory, key = { "sess_${it.startEpochMs}" }) { session ->
+            SoftCard {
+                val srcLabel = when (session.powerSource) {
+                    PowerSource.AC -> "AC"
+                    PowerSource.USB -> "USB"
+                    PowerSource.WIRELESS -> "Wireless"
+                    PowerSource.NONE -> "—"
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${dateFormatter.format(Date(session.startEpochMs))} • ${session.durationMinutes}m",
+                            style = TemplateTheme.TechMonoStyle.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TemplateTheme.PrimaryText
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "${session.startPercent}% → ${session.endPercent}% • $srcLabel • Thermal: ${session.thermalBypassTriggers}",
+                            style = TemplateTheme.CardSubtitleStyle
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = String.format(Locale.US, "%.1f W", session.peakWatts),
+                            style = TemplateTheme.TechMonoStyle.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TemplateTheme.StatusGreen
+                            )
+                        )
+                        Text(
+                            text = "${String.format(Locale.US, "%.1f", session.peakTempC)}°C",
                             style = TemplateTheme.TechMonoStyle.copy(
                                 fontSize = 11.sp,
                                 color = TemplateTheme.TertiaryText

@@ -72,4 +72,58 @@ class TelemetryNormalizerTest {
         )
         assertEquals(600, ma)
     }
+
+    @Test
+    fun rejectsOutOfRangeVoltageMv() {
+        val normalizer = TelemetryNormalizer()
+        assertEquals(0, normalizer.normalizeVoltageMv(500))
+        assertEquals(0, normalizer.normalizeVoltageMv(25_000))
+        assertEquals(4350, normalizer.normalizeVoltageMv(4_350_000))
+    }
+
+    @Test
+    fun scaleTransitionClearsPollutedSmoothingBuffer() {
+        val normalizer = TelemetryNormalizer(windowSize = 5, emaAlpha = 0.5f)
+        // Initial small reading on AC interpreted as 5000 mA before µA scale is known
+        val badFirst = normalizer.normalizeCurrentMa(
+            rawCurrent = 5_000,
+            statusCode = BatteryManager.BATTERY_STATUS_CHARGING,
+            isPluggedIn = true,
+            isUsbPlugged = false
+        )
+        assertEquals(5_000, badFirst)
+        normalizer.smoothSample(badFirst, BatteryManager.BATTERY_STATUS_CHARGING, true)
+
+        // Later high value reveals µA scale and clears buffer
+        val corrected = normalizer.normalizeCurrentMa(
+            rawCurrent = 1_500_000,
+            statusCode = BatteryManager.BATTERY_STATUS_CHARGING,
+            isPluggedIn = true,
+            isUsbPlugged = false
+        )
+        assertEquals(1_500, corrected)
+        val smoothed = normalizer.smoothSample(corrected, BatteryManager.BATTERY_STATUS_CHARGING, true)
+        assertEquals(1_500, smoothed)
+    }
+
+    @Test
+    fun calibratedPolarityPreservesNetDischargeWhileUsbPlugged() {
+        val normalizer = TelemetryNormalizer()
+        // Calibrate on discharging: kernel reports negative for discharge
+        val disch = normalizer.normalizeCurrentMa(
+            rawCurrent = -400_000,
+            statusCode = BatteryManager.BATTERY_STATUS_DISCHARGING,
+            isPluggedIn = false
+        )
+        assertEquals(-400, disch)
+
+        // Heavy load on weak USB PC: status is CHARGING, but real current is negative (-150 mA)
+        val netUsb = normalizer.normalizeCurrentMa(
+            rawCurrent = -150_000,
+            statusCode = BatteryManager.BATTERY_STATUS_CHARGING,
+            isPluggedIn = true,
+            isUsbPlugged = true
+        )
+        assertEquals(-150, netUsb)
+    }
 }

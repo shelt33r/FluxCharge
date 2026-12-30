@@ -178,7 +178,23 @@
     <string name="max_voltage_label">Макс. напряжение: %1$d мВ</string>
     <string name="warning_voltage_limit_unavailable">На этом устройстве нет записываемого узла ограничения напряжения.</string>
     <string name="hint_unplug_to_edit_limit">Отключите зарядку, чтобы изменить этот лимит.</string>
+    <string name="detected_max_current_label">Макс. ток устройства: %1$d мА</string>
     <string name="node_selected">Выбран</string>
     <string name="btn_verify_node">Проверить все переключатели (по 3 сек)</string>
     <string name="nodes_verifying">Проверка узлов…</string>
+    <string name="action_emergency_thermal">Аварийная термозащита</string>
+    <string name="action_low_battery_safety">Защита от разряда в Bypass</string>
+    <string name="bypass_low_bat_title">Нижний порог безопасности в Bypass</string>
+    <string name="bypass_low_bat_desc">Временно отключает Bypass и подзаряжает батарею при низком заряде на кабеле.</string>
+    <string name="bypass_low_bat_label">Порог подзарядки: %1$d%%</string>
+    <string name="adaptive_source_title">Профили источников питания</string>
+    <string name="adaptive_source_desc">Беспроводная: термопорог 42°C. USB ПК: без лишнего ограничения тока.</string>
+    <string name="policy_notif_title">Уведомление активной политики</string>
+    <string name="policy_notif_desc">Тихое уведомление с кнопкой «Возобновить», пока зарядка ограничена или в режиме Bypass.</string>
+    <string name="notif_channel_name">Статус политики зарядки</string>
+    <string name="notif_policy_text">Нажмите «Возобновить», чтобы сразу вернуть обычную зарядку.</string>
+    <string name="notif_action_resume">Возобновить</string>
+    <string name="tile_state_unavailable">Нужен Root</string>
+    <string name="section_charging_sessions">Сессии зарядки</string>
+    <string name="sessions_empty">Завершённых сессий пока нет (сессии ≥ 1 мин сохраняются при отключении кабеля).</string>
 </resources>

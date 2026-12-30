@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import dev.shelt33r.fluxcharge.data.CycleHistoryEntry
 import dev.shelt33r.fluxcharge.data.FluxChargePreferencesRepository
 import dev.shelt33r.fluxcharge.data.FluxChargeSettings
@@ -18,8 +21,10 @@ import dev.shelt33r.fluxcharge.domain.ChargeTelemetryInput
 import dev.shelt33r.fluxcharge.domain.DetectedNodes
 import dev.shelt33r.fluxcharge.domain.KernelNodeParser
 import dev.shelt33r.fluxcharge.domain.NodeCapability
+import dev.shelt33r.fluxcharge.domain.PowerSource
 import dev.shelt33r.fluxcharge.domain.SmartAlarmEvaluator
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,8 +44,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Coordinates battery telemetry polling, kernel node detection, policy evaluation
- * (Charge Limiter, Bypass Charging, Current Limiter, Smart Alarm Sync), and
- * the Safety Watchdog emergency reset.
+ * (Charge Limiter, Bypass Charging, Current/Voltage Limiter, Smart Alarm Sync),
+ * economical charging session tracking, and the Safety Watchdog.
  */
 class ChargeController(
     context: Context,
@@ -52,19 +57,51 @@ class ChargeController(
     private val appContext = context.applicationContext
     val nodeDetector = KernelNodeDetector(privilegeManager, context)
     private val telemetryReader = BatteryTelemetryReader(context)
+    private val originalsStore = KernelOriginalLimitsStore(context)
+    private val watchdogHeartbeat = WatchdogHeartbeatManager(privilegeManager, originalsStore)
+    private val policyNotifier = PolicyNotificationManager(context)
+    private val sessionTracker = ChargingSessionTracker()
+
     private val applyMutex = Mutex()
     private val evaluateMutex = Mutex()
     private val wakeupChannel = Channel<Unit>(Channel.CONFLATED)
+    private val latestBatteryIntent = AtomicReference<Intent?>(null)
 
     @Volatile
     private var uiVisible: Boolean = false
 
+    @Volatile
+    private var screenOn: Boolean = runCatching {
+        appContext.getSystemService(PowerManager::class.java)?.isInteractive != false
+    }.getOrDefault(true)
+
+    @Volatile
+    private var batteryReceiverRegistered: Boolean = false
+
+    @Volatile
+    private var lastDriftCheckElapsedMs: Long = 0L
+
     private val _isVerifyingNode = MutableStateFlow(false)
     val isVerifyingNode: StateFlow<Boolean> = _isVerifyingNode.asStateFlow()
 
-    private val powerReceiver = object : BroadcastReceiver() {
+    private val powerAndScreenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> screenOn = false
+                Intent.ACTION_SCREEN_ON -> screenOn = true
+                Intent.ACTION_POWER_CONNECTED,
+                Intent.ACTION_POWER_DISCONNECTED -> latestBatteryIntent.set(null)
+            }
             wakeupChannel.trySend(Unit)
+        }
+    }
+
+    private val batteryChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_BATTERY_CHANGED) {
+                latestBatteryIntent.set(intent)
+                wakeupChannel.trySend(Unit)
+            }
         }
     }
 
@@ -98,15 +135,31 @@ class ChargeController(
     private val _isScanningNodes = MutableStateFlow(false)
     val isScanningNodes: StateFlow<Boolean> = _isScanningNodes.asStateFlow()
 
-    private val savedOriginalCurrentLimits = ConcurrentHashMap<String, String>()
+    private val _detectedMaxCurrentMa = MutableStateFlow<Int?>(null)
+    val detectedMaxCurrentMa: StateFlow<Int?> = _detectedMaxCurrentMa.asStateFlow()
+
+    private val savedOriginalCurrentLimits = ConcurrentHashMap<String, String>().apply {
+        putAll(originalsStore.loadCurrentLimits())
+    }
+
     @Volatile
-    private var savedOriginalVoltageLimitRaw: String? = null
+    private var savedOriginalVoltageLimitPath: String? = originalsStore.loadVoltageLimit()?.first
+
+    @Volatile
+    private var savedOriginalVoltageLimitRaw: String? = originalsStore.loadVoltageLimit()?.second
+
     @Volatile
     private var lastAppliedDecision: ChargeDecision? = null
+
     @Volatile
     private var lastAppliedVoltageMv: Int? = null
+
     @Volatile
     private var lastAppliedSwitchPath: String? = null
+
+    @Volatile
+    private var lastAppliedPluggedIn: Boolean? = null
+
     private var pollingJob: Job? = null
 
     init {
@@ -114,8 +167,15 @@ class ChargeController(
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_POWER_CONNECTED)
                 addAction(Intent.ACTION_POWER_DISCONNECTED)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
             }
-            appContext.registerReceiver(powerReceiver, filter)
+            ContextCompat.registerReceiver(
+                appContext,
+                powerAndScreenReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
         }
         scope.launch {
             foregroundAppTracker.foregroundPackage.collect {
@@ -132,7 +192,27 @@ class ChargeController(
     fun setUiVisible(visible: Boolean) {
         uiVisible = visible
         if (visible) {
+            updateBatteryReceiverSubscription(shouldListen = true)
             wakeupChannel.trySend(Unit)
+        }
+    }
+
+    private fun updateBatteryReceiverSubscription(shouldListen: Boolean) {
+        if (shouldListen == batteryReceiverRegistered) return
+        if (shouldListen) {
+            runCatching {
+                ContextCompat.registerReceiver(
+                    appContext,
+                    batteryChangedReceiver,
+                    IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                batteryReceiverRegistered = true
+            }
+        } else {
+            runCatching { appContext.unregisterReceiver(batteryChangedReceiver) }
+            batteryReceiverRegistered = false
+            latestBatteryIntent.set(null)
         }
     }
 
@@ -143,20 +223,48 @@ class ChargeController(
                 runCatching { scanNodesAndHealth() }
             }
             while (isActive) {
-                var isPluggedIn = false
+                var effectivePluggedIn = false
                 try {
                     evaluateAndApplyNow(forceWrite = false, refreshTelemetry = true)
-                    isPluggedIn = _telemetry.value.isPluggedIn
+                    val settings = preferencesRepository.settingsFlow.first()
+                    effectivePluggedIn = _telemetry.value.isPluggedIn || settings.manualBypassEnabled
+                    syncTrackerWithPowerState(settings, effectivePluggedIn)
+                    updateBatteryReceiverSubscription(shouldListen = effectivePluggedIn || uiVisible)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
                 }
+
                 when {
-                    uiVisible -> withTimeoutOrNull(TELEMETRY_INTERVAL_MS) { wakeupChannel.receive() }
-                    isPluggedIn -> withTimeoutOrNull(BACKGROUND_PLUGGED_INTERVAL_MS) { wakeupChannel.receive() }
-                    else -> wakeupChannel.receive() // Unplugged in background: sleep until plugged in or UI opened
+                    uiVisible && screenOn ->
+                        withTimeoutOrNull(TELEMETRY_INTERVAL_MS) { wakeupChannel.receive() }
+                    !screenOn && effectivePluggedIn -> {
+                        // Zero periodic polling with screen off: sleep strictly until ACTION_BATTERY_CHANGED,
+                        // power disconnect, screen on, or Smart Alarm top-up window start.
+                        val status = _alarmSyncStatus.value
+                        val topUpAt = status.topUpStartEpochMs
+                        if (status.phase == AlarmSyncPhase.HOLD_AT_LIMIT && topUpAt != null) {
+                            val waitMs = (topUpAt - System.currentTimeMillis()).coerceAtLeast(1_000L)
+                            withTimeoutOrNull(waitMs) { wakeupChannel.receive() }
+                        } else {
+                            wakeupChannel.receive()
+                        }
+                    }
+                    effectivePluggedIn ->
+                        withTimeoutOrNull(BACKGROUND_SCREEN_ON_INTERVAL_MS) { wakeupChannel.receive() }
+                    else ->
+                        wakeupChannel.receive()
                 }
             }
+        }
+    }
+
+    private suspend fun syncTrackerWithPowerState(settings: FluxChargeSettings, effectivePluggedIn: Boolean) {
+        if (!settings.gameBypassEnabled) return
+        if (effectivePluggedIn && !foregroundAppTracker.isRunning.value) {
+            foregroundAppTracker.start()
+        } else if (!effectivePluggedIn && foregroundAppTracker.isRunning.value) {
+            foregroundAppTracker.stop()
         }
     }
 
@@ -166,6 +274,13 @@ class ChargeController(
         try {
             val nodes = nodeDetector.detect()
             _detectedNodes.value = nodes
+            val detectedMax = KernelNodeParser.detectMaxCurrentMa(nodes, savedOriginalCurrentLimits)
+                ?: nodeDetector.readSysfs("/sys/class/power_supply/usb/hw_current_max")
+                    ?.let { KernelNodeParser.normalizeMicroToMilli(it) }
+                    ?.takeIf { it in 500..15_000 }
+            if (detectedMax != null) {
+                _detectedMaxCurrentMa.value = maxOf(_detectedMaxCurrentMa.value ?: 0, detectedMax)
+            }
             val health = nodeDetector.readBatteryHealth(nodes)
             _healthStats.value = health
             _lastControlLog.value = "Detected ${nodes.allNodes.size} nodes (${nodes.writableControlNodes.size} writable)"
@@ -183,7 +298,7 @@ class ChargeController(
 
     suspend fun captureHealthSnapshot(): CycleHistoryEntry {
         val stats = refreshHealthStats()
-        val tel = telemetryReader.read()
+        val tel = telemetryReader.read(latestBatteryIntent.get())
         _telemetry.value = tel
         val entry = CycleHistoryEntry(
             timestampMs = System.currentTimeMillis(),
@@ -203,84 +318,145 @@ class ChargeController(
         evaluateMutex.withLock {
             val settings = preferencesRepository.settingsFlow.first()
             val tel = if (refreshTelemetry) {
-                telemetryReader.read().also { _telemetry.value = it }
+                telemetryReader.read(latestBatteryIntent.get()).also { _telemetry.value = it }
             } else {
                 _telemetry.value
             }
 
+            val now = System.currentTimeMillis()
             val alarmStatus = SmartAlarmEvaluator.evaluate(
-                nowEpochMs = System.currentTimeMillis(),
+                nowEpochMs = now,
                 nextAlarmEpochMs = tel.nextAlarmEpochMs,
                 leadMinutes = settings.alarmTopUpLeadMinutes
             )
             _alarmSyncStatus.value = alarmStatus
 
+            // On devices like Mi Pad 5 (nabu), input_suspend=1 / charging_enabled=0 drops
+            // EXTRA_PLUGGED to 0; treating manual bypass as plugged-in prevents an infinite
+            // BYPASS_MANUAL -> NORMAL_CHARGE -> reconnect -> BYPASS_MANUAL loop.
+            val effectivePluggedIn = tel.isPluggedIn || settings.manualBypassEnabled
+            val powerSource = when (tel.plugSource) {
+                PlugSource.AC -> PowerSource.AC
+                PlugSource.USB -> PowerSource.USB
+                PlugSource.WIRELESS -> PowerSource.WIRELESS
+                PlugSource.NONE -> PowerSource.NONE
+            }
             val decision = ChargePolicyEngine.evaluate(
                 config = settings.toPolicyConfig(),
                 input = ChargeTelemetryInput(
                     batteryPercent = tel.levelPercent,
                     temperatureC = tel.temperatureC,
-                    isPluggedIn = tel.isPluggedIn,
+                    isPluggedIn = effectivePluggedIn,
                     foregroundPackage = foregroundAppTracker.foregroundPackage.value,
-                    nowEpochMs = System.currentTimeMillis(),
+                    nowEpochMs = now,
                     nextAlarmEpochMs = tel.nextAlarmEpochMs,
-                    previousAction = _activeDecision.value.action
+                    previousAction = _activeDecision.value.action,
+                    powerSource = powerSource
                 )
             )
             _activeDecision.value = decision
 
-            val voltageTargetMv = if (settings.voltageLimiterEnabled && tel.isPluggedIn) {
+            // Zero-overhead session analytics (pure RAM; writes once on unplug >= 60 s)
+            val completedSession = sessionTracker.onTelemetry(
+                nowEpochMs = now,
+                batteryPercent = tel.levelPercent,
+                powerWatts = tel.powerWatts,
+                temperatureC = tel.temperatureC,
+                isPluggedIn = tel.isPluggedIn,
+                powerSource = powerSource,
+                decision = decision
+            )
+            if (completedSession != null) {
+                runCatching { preferencesRepository.appendSessionHistory(completedSession) }
+            }
+
+            val voltageTargetMv = if (settings.voltageLimiterEnabled && effectivePluggedIn) {
                 settings.maxChargeVoltageMv.coerceIn(3_900, 4_450)
             } else {
                 null
             }
             val switchChanged = settings.selectedSwitchPath != lastAppliedSwitchPath
             val voltageChanged = voltageTargetMv != lastAppliedVoltageMv
-            var drifted = false
-            if (!forceWrite &&
+            val pluggedChanged = effectivePluggedIn != lastAppliedPluggedIn
+
+            val elapsedNow = SystemClock.elapsedRealtime()
+            val shouldDriftCheck = !forceWrite &&
                 decision == lastAppliedDecision &&
                 !switchChanged &&
                 !voltageChanged &&
-                tel.isPluggedIn &&
-                privilegeManager.privilegeState.value.mode == PrivilegeMode.ROOT
-            ) {
-                if (!decision.allowCharging || decision.enableBypass) {
-                    val activeNode = resolveActiveSwitchNode(_detectedNodes.value, settings, decision)
-                    if (activeNode != null) {
-                        val curVal = nodeDetector.readSysfs(activeNode.path)
-                        if (curVal != null && curVal.trim() == activeNode.normalValue) {
-                            drifted = true
-                        }
-                    }
-                } else if (settings.currentLimiterEnabled && decision.targetCurrentMa != null) {
-                    val currentNodes = _detectedNodes.value.writableCurrentLimitNodes
-                    for (node in currentNodes) {
-                        val expected = KernelNodeParser.formatCurrentLimitForKernel(
-                            limitMa = decision.targetCurrentMa,
-                            sampleRawValue = savedOriginalCurrentLimits[node.path] ?: node.currentValue
-                        )
-                        val curVal = nodeDetector.readSysfs(node.path)
-                        if (curVal != null && curVal.trim() != expected) {
-                            drifted = true
-                            break
-                        }
-                    }
-                }
+                !pluggedChanged &&
+                effectivePluggedIn &&
+                privilegeManager.privilegeState.value.mode == PrivilegeMode.ROOT &&
+                (uiVisible || (elapsedNow - lastDriftCheckElapsedMs) >= DRIFT_CHECK_INTERVAL_MS)
+
+            var drifted = false
+            if (shouldDriftCheck) {
+                lastDriftCheckElapsedMs = elapsedNow
+                drifted = checkKernelDrift(settings, decision)
             }
 
-            if (forceWrite || decision != lastAppliedDecision || switchChanged || voltageChanged || drifted) {
-                applyDecisionToKernel(decision, settings)
+            if (forceWrite || decision != lastAppliedDecision || switchChanged || voltageChanged || pluggedChanged || drifted) {
+                applyDecisionToKernel(decision, settings, effectivePluggedIn)
             }
+
+            policyNotifier.update(
+                enabled = settings.policyNotificationEnabled,
+                decision = decision,
+                batteryPercent = tel.levelPercent
+            )
             decision
         }
     }
 
+    private suspend fun checkKernelDrift(
+        settings: FluxChargeSettings,
+        decision: ChargeDecision
+    ): Boolean {
+        val nodes = _detectedNodes.value
+        val pathsToRead = mutableListOf<String>()
+        val activeSwitch = if (!decision.allowCharging || decision.enableBypass) {
+            resolveActiveSwitchNode(nodes, settings, decision)?.also { pathsToRead += it.path }
+        } else {
+            null
+        }
+        val currentNodes = if (decision.targetCurrentMa != null && decision.allowCharging && !decision.enableBypass) {
+            nodes.writableCurrentLimitNodes.onEach { pathsToRead += it.path }
+        } else {
+            emptyList()
+        }
+        if (pathsToRead.isEmpty()) return false
+
+        val values = nodeDetector.readSysfsBatch(pathsToRead)
+        if (activeSwitch != null) {
+            val curVal = values[activeSwitch.path]
+            if (curVal != null && curVal.trim() == activeSwitch.normalValue) {
+                return true
+            }
+        }
+        val targetMa = decision.targetCurrentMa
+        if (targetMa != null) {
+            for (node in currentNodes) {
+                val expected = KernelNodeParser.formatCurrentLimitForKernel(
+                    limitMa = targetMa,
+                    sampleRawValue = savedOriginalCurrentLimits[node.path] ?: node.currentValue
+                )
+                val curVal = values[node.path]
+                if (curVal != null && curVal.trim() != expected) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     private suspend fun applyDecisionToKernel(
         decision: ChargeDecision,
-        settings: FluxChargeSettings
+        settings: FluxChargeSettings,
+        effectivePluggedIn: Boolean
     ) = applyMutex.withLock {
         if (privilegeManager.privilegeState.value.mode == PrivilegeMode.STANDARD) {
             lastAppliedDecision = decision
+            lastAppliedPluggedIn = effectivePluggedIn
             return@withLock
         }
 
@@ -319,21 +495,26 @@ class ChargeController(
             }
         }
 
-        // Handle ALL writable current limit nodes (e.g. Qualcomm qpnp-smb5 has multiple voters:
-        // constant_charge_current_max, constant_charge_current, usb/current_max)
+        // Handle ALL writable current limit nodes
         val currentNodes = nodes.writableCurrentLimitNodes
+        var originalsChanged = false
         if (currentNodes.isNotEmpty()) {
             val targetMa = decision.targetCurrentMa
-            if (targetMa != null && settings.currentLimiterEnabled) {
+            if (targetMa != null && effectivePluggedIn) {
                 for (node in currentNodes) {
                     val orig = savedOriginalCurrentLimits.getOrPut(node.path) {
-                        node.currentValue ?: nodeDetector.readSysfs(node.path) ?: ""
+                        val readVal = node.currentValue ?: nodeDetector.readSysfs(node.path) ?: ""
+                        if (readVal.isNotBlank()) originalsChanged = true
+                        readVal
                     }.takeIf { it.isNotBlank() }
                     val formatted = KernelNodeParser.formatCurrentLimitForKernel(
                         limitMa = targetMa,
                         sampleRawValue = orig ?: node.currentValue
                     )
                     commands += KernelNodeDetector.writeCmd(node.path, formatted)
+                }
+                if (originalsChanged) {
+                    originalsStore.saveCurrentLimits(savedOriginalCurrentLimits)
                 }
             } else {
                 for ((path, orig) in savedOriginalCurrentLimits) {
@@ -344,9 +525,9 @@ class ChargeController(
             }
         }
 
-        // Handle voltage limit node (safe Li-ion ceiling in mV / µV)
+        // Handle voltage limit node (only apply when plugged in; restore when unplugged)
         val voltageNode = nodes.voltageLimitNode?.takeIf { it.writable }
-        val targetVoltageMv = if (settings.voltageLimiterEnabled) {
+        val targetVoltageMv = if (settings.voltageLimiterEnabled && effectivePluggedIn) {
             settings.maxChargeVoltageMv.coerceIn(3_900, 4_450)
         } else {
             null
@@ -354,7 +535,12 @@ class ChargeController(
         if (voltageNode != null) {
             if (targetVoltageMv != null) {
                 if (savedOriginalVoltageLimitRaw == null) {
-                    savedOriginalVoltageLimitRaw = voltageNode.currentValue ?: nodeDetector.readSysfs(voltageNode.path)
+                    val orig = voltageNode.currentValue ?: nodeDetector.readSysfs(voltageNode.path)
+                    if (!orig.isNullOrBlank()) {
+                        savedOriginalVoltageLimitPath = voltageNode.path
+                        savedOriginalVoltageLimitRaw = orig
+                        originalsStore.saveVoltageLimit(voltageNode.path, orig)
+                    }
                 }
                 val formatted = KernelNodeParser.formatVoltageLimitForKernel(
                     limitMv = targetVoltageMv,
@@ -377,12 +563,27 @@ class ChargeController(
             }
         } else if (settings.currentLimiterEnabled && decision.targetCurrentMa != null && currentNodes.isEmpty()) {
             _lastControlLog.value = "Current limit unavailable: no writable current-limit node"
-        } else if (settings.voltageLimiterEnabled && voltageNode == null) {
+        } else if (settings.voltageLimiterEnabled && effectivePluggedIn && voltageNode == null) {
             _lastControlLog.value = "Voltage limit unavailable: no writable voltage-limit node"
         }
+
+        val isRestricted = decision.enableBypass || !decision.allowCharging
+        originalsStore.setRestrictionActive(isRestricted)
+        if (isRestricted) {
+            val resetScript = buildEmergencyResetScript(
+                originalCurrentLimits = savedOriginalCurrentLimits,
+                originalVoltageLimitRaw = savedOriginalVoltageLimitRaw,
+                voltageLimitNodePath = savedOriginalVoltageLimitPath ?: nodes.voltageLimitNode?.path
+            )
+            watchdogHeartbeat.ensureActive(resetScript)
+        } else {
+            watchdogHeartbeat.disarm()
+        }
+
         lastAppliedDecision = decision
         lastAppliedVoltageMv = targetVoltageMv
         lastAppliedSwitchPath = settings.selectedSwitchPath
+        lastAppliedPluggedIn = effectivePluggedIn
     }
 
     private fun resolveActiveSwitchNode(
@@ -401,33 +602,27 @@ class ChargeController(
 
     /**
      * Safety Watchdog emergency reset: restores standard charging control nodes
-     * under `/sys/class/power_supply/` to factory defaults.
+     * under `/sys/class/power_supply/` and vendor/platform paths to factory defaults.
      */
     suspend fun emergencyReset(): Boolean = withContext(Dispatchers.IO) {
         applyMutex.withLock {
             val origVoltage = savedOriginalVoltageLimitRaw
-            val voltagePath = _detectedNodes.value.voltageLimitNode?.path
-            val baseScript = buildEmergencyResetScript(
-                originalCurrentLimitRaw = null,
-                currentLimitNodePath = null,
+            val voltagePath = savedOriginalVoltageLimitPath ?: _detectedNodes.value.voltageLimitNode?.path
+            val script = buildEmergencyResetScript(
+                originalCurrentLimits = savedOriginalCurrentLimits,
                 originalVoltageLimitRaw = origVoltage,
                 voltageLimitNodePath = voltagePath
             )
-            val restoreCurrentCmds = savedOriginalCurrentLimits.entries
-                .filter { it.value.isNotBlank() }
-                .joinToString("; ") { (path, orig) ->
-                    "${KernelNodeDetector.writeCmd(path, orig)} 2>/dev/null"
-                }
-            val script = if (restoreCurrentCmds.isNotEmpty()) {
-                "$restoreCurrentCmds; $baseScript"
-            } else {
-                baseScript
-            }
             val res = privilegeManager.exec(script)
+            originalsStore.setRestrictionActive(false)
+            watchdogHeartbeat.disarm()
+            policyNotifier.cancel()
             runCatching { preferencesRepository.setManualBypassEnabled(false) }
             runCatching { preferencesRepository.recordWatchdogReset(System.currentTimeMillis()) }
+            QuickSettingsTileService.requestSync(appContext)
             lastAppliedDecision = null
             lastAppliedVoltageMv = null
+            lastAppliedPluggedIn = null
             _activeDecision.value = ChargeDecision(
                 action = ChargeAction.NORMAL_CHARGE,
                 allowCharging = true,
@@ -445,9 +640,6 @@ class ChargeController(
 
     /**
      * Active non-destructive verification of the primary writable control node.
-     * Temporarily writes restrictValue for 3 seconds while plugged in, checks whether
-     * charging stops (status Discharging/Not charging or current <= 50 mA), and ALWAYS
-     * restores the original value in finally.
      */
     suspend fun verifyPrimaryNode(): String = withContext(Dispatchers.IO) {
         if (_isVerifyingNode.value) return@withContext _lastControlLog.value
@@ -459,7 +651,7 @@ class ChargeController(
             return@withContext "Verify skipped: no writable switch nodes".also { _lastControlLog.value = it }
         }
 
-        val initial = telemetryReader.read()
+        val initial = telemetryReader.read(latestBatteryIntent.get())
         _telemetry.value = initial
         if (!initial.isPluggedIn) {
             return@withContext "Verify skipped: connect charger first".also { _lastControlLog.value = it }
@@ -469,9 +661,11 @@ class ChargeController(
         applyMutex.withLock {
             val summary = mutableListOf<String>()
             var bestNodePath: String? = null
+            var bestIsIdle = false
             try {
-                for (target in targets) {
-                    val before = telemetryReader.read()
+                for ((index, target) in targets.withIndex()) {
+                    _lastControlLog.value = "Testing ${index + 1}/${targets.size}: ${target.name}…"
+                    val before = telemetryReader.read(latestBatteryIntent.get())
                     val orig = nodeDetector.readSysfs(target.path) ?: target.normalValue
                     try {
                         val writeRes = privilegeManager.exec(KernelNodeDetector.writeCmd(target.path, target.restrictValue))
@@ -480,7 +674,7 @@ class ChargeController(
                             continue
                         }
                         delay(3_000L)
-                        val after = telemetryReader.read()
+                        val after = telemetryReader.read(latestBatteryIntent.get())
                         _telemetry.value = after
                         val isIdle = after.statusCode == BatteryManager.BATTERY_STATUS_NOT_CHARGING ||
                             (after.currentMa in -30..50)
@@ -489,7 +683,11 @@ class ChargeController(
                         when {
                             isIdle -> {
                                 summary += "${target.name}: OK (IDLE ${after.currentMa} mA)"
-                                if (bestNodePath == null) bestNodePath = target.path
+                                // True Bypass (IDLE) always beats input-cut (DISCH).
+                                if (!bestIsIdle) {
+                                    bestNodePath = target.path
+                                    bestIsIdle = true
+                                }
                             }
                             isDischarging -> {
                                 summary += "${target.name}: OK (DISCH ${after.currentMa} mA)"
@@ -519,48 +717,60 @@ class ChargeController(
 
     companion object {
         private const val TELEMETRY_INTERVAL_MS = 2_000L
-        private const val BACKGROUND_PLUGGED_INTERVAL_MS = 15_000L
+        private const val BACKGROUND_SCREEN_ON_INTERVAL_MS = 30_000L
+        private const val DRIFT_CHECK_INTERVAL_MS = 60_000L
+
+        private val RESET_NODE_VALUES = listOf(
+            "charging_enabled" to "1",
+            "battery_charging_enabled" to "1",
+            "mmi_charging_enable" to "1",
+            "charge_enabled" to "1",
+            "chg_enable" to "1",
+            "charger_enabled" to "1",
+            "enable_charger" to "1",
+            "en_power_path" to "1",
+            "input_suspend" to "0",
+            "battery_input_suspend" to "0",
+            "bypass_charger" to "0",
+            "batt_slate_mode" to "0",
+            "charging_suspend" to "0",
+            "enable_hiz_mode" to "0",
+            "op_disable_charge" to "0",
+            "store_mode" to "0",
+            "charge_disable" to "0",
+            "disable_charging" to "0",
+            "mtk_disable_charging" to "0",
+            "restrict_chg" to "0",
+            "smartchg_stop_charging" to "0",
+            "bd_trickle_enable" to "0",
+            "vbus_disable" to "0",
+            "current_cmd" to "0 0",
+            "charge_control_limit" to "0"
+        )
 
         fun buildEmergencyResetScript(
-            originalCurrentLimitRaw: String? = null,
-            currentLimitNodePath: String? = null,
+            originalCurrentLimits: Map<String, String> = emptyMap(),
             originalVoltageLimitRaw: String? = null,
             voltageLimitNodePath: String? = null
         ): String = buildString {
-            append("for d in /sys/class/power_supply/*; do ")
-            append("[ -w \"\$d/charging_enabled\" ] && printf '1' > \"\$d/charging_enabled\" 2>/dev/null; ")
-            append("[ -w \"\$d/battery_charging_enabled\" ] && printf '1' > \"\$d/battery_charging_enabled\" 2>/dev/null; ")
-            append("[ -w \"\$d/mmi_charging_enable\" ] && printf '1' > \"\$d/mmi_charging_enable\" 2>/dev/null; ")
-            append("[ -w \"\$d/charge_enabled\" ] && printf '1' > \"\$d/charge_enabled\" 2>/dev/null; ")
-            append("[ -w \"\$d/chg_enable\" ] && printf '1' > \"\$d/chg_enable\" 2>/dev/null; ")
-            append("[ -w \"\$d/charger_enabled\" ] && printf '1' > \"\$d/charger_enabled\" 2>/dev/null; ")
-            append("[ -w \"\$d/enable_charger\" ] && printf '1' > \"\$d/enable_charger\" 2>/dev/null; ")
-            append("[ -w \"\$d/input_suspend\" ] && printf '0' > \"\$d/input_suspend\" 2>/dev/null; ")
-            append("[ -w \"\$d/battery_input_suspend\" ] && printf '0' > \"\$d/battery_input_suspend\" 2>/dev/null; ")
-            append("[ -w \"\$d/batt_slate_mode\" ] && printf '0' > \"\$d/batt_slate_mode\" 2>/dev/null; ")
-            append("[ -w \"\$d/charging_suspend\" ] && printf '0' > \"\$d/charging_suspend\" 2>/dev/null; ")
-            append("[ -w \"\$d/enable_hiz_mode\" ] && printf '0' > \"\$d/enable_hiz_mode\" 2>/dev/null; ")
-            append("[ -w \"\$d/op_disable_charge\" ] && printf '0' > \"\$d/op_disable_charge\" 2>/dev/null; ")
-            append("[ -w \"\$d/store_mode\" ] && printf '0' > \"\$d/store_mode\" 2>/dev/null; ")
-            append("[ -w \"\$d/charge_disable\" ] && printf '0' > \"\$d/charge_disable\" 2>/dev/null; ")
-            append("[ -w \"\$d/disable_charging\" ] && printf '0' > \"\$d/disable_charging\" 2>/dev/null; ")
-            append("[ -w \"\$d/mtk_disable_charging\" ] && printf '0' > \"\$d/mtk_disable_charging\" 2>/dev/null; ")
-            append("[ -w \"\$d/restrict_chg\" ] && printf '0' > \"\$d/restrict_chg\" 2>/dev/null; ")
-            append("[ -w \"\$d/smartchg_stop_charging\" ] && printf '0' > \"\$d/smartchg_stop_charging\" 2>/dev/null; ")
-            append("[ -w \"\$d/bd_trickle_enable\" ] && printf '0' > \"\$d/bd_trickle_enable\" 2>/dev/null; ")
-            append("[ -w \"\$d/charge_control_limit\" ] && printf '0' > \"\$d/charge_control_limit\" 2>/dev/null; ")
-            append("done; ")
-            if (!originalCurrentLimitRaw.isNullOrBlank() && !currentLimitNodePath.isNullOrBlank()) {
-                val p = KernelNodeDetector.shellQuote(currentLimitNodePath)
-                val v = KernelNodeDetector.shellQuote(originalCurrentLimitRaw)
-                append("[ -w $p ] && printf '%s' $v > $p 2>/dev/null; ")
+            for ((path, orig) in originalCurrentLimits) {
+                if (path.isNotBlank() && orig.isNotBlank()) {
+                    val p = KernelNodeDetector.shellQuote(path)
+                    val v = KernelNodeDetector.shellQuote(orig)
+                    append("[ -e $p ] && (chmod 644 $p 2>/dev/null; printf '%s' $v > $p 2>/dev/null); ")
+                }
             }
             if (!originalVoltageLimitRaw.isNullOrBlank() && !voltageLimitNodePath.isNullOrBlank()) {
                 val p = KernelNodeDetector.shellQuote(voltageLimitNodePath)
                 val v = KernelNodeDetector.shellQuote(originalVoltageLimitRaw)
-                append("[ -w $p ] && printf '%s' $v > $p 2>/dev/null; ")
+                append("[ -e $p ] && (chmod 644 $p 2>/dev/null; printf '%s' $v > $p 2>/dev/null); ")
             }
-            append("true")
+            append("for d in /sys/class/power_supply/* /sys/devices/platform/charger /sys/devices/platform/mt_charger /proc/mtk_battery_cmd; do ")
+            append("[ -d \"\$d\" ] || continue; ")
+            for ((nodeName, normalValue) in RESET_NODE_VALUES) {
+                append("[ -e \"\$d/$nodeName\" ] && (chmod 644 \"\$d/$nodeName\" 2>/dev/null; printf '%s' '$normalValue' > \"\$d/$nodeName\" 2>/dev/null); ")
+            }
+            append("done; true")
         }
     }
 }

@@ -4,6 +4,7 @@ import dev.shelt33r.fluxcharge.domain.ChargeAction
 import dev.shelt33r.fluxcharge.domain.ChargePolicyConfig
 import dev.shelt33r.fluxcharge.domain.ChargePolicyEngine
 import dev.shelt33r.fluxcharge.domain.ChargeTelemetryInput
+import dev.shelt33r.fluxcharge.domain.PowerSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -188,5 +189,115 @@ class ChargePolicyEngineTest {
         assertEquals(ChargeAction.BYPASS_MANUAL, decision.action)
         assertTrue(decision.enableBypass)
         assertFalse(decision.allowCharging)
+    }
+
+    @Test
+    fun emergencyThermalCutoffOverridesManualBypass() {
+        val cfg = ChargePolicyConfig(
+            manualBypassEnabled = true,
+            thermalBypassEnabled = false,
+            hardThermalCutoffC = 48f
+        )
+        val hot = ChargePolicyEngine.evaluate(
+            cfg,
+            ChargeTelemetryInput(batteryPercent = 50, temperatureC = 48.5f, isPluggedIn = true)
+        )
+        assertEquals(ChargeAction.EMERGENCY_THERMAL, hot.action)
+        assertTrue(hot.enableBypass)
+        assertFalse(hot.allowCharging)
+
+        // Hysteresis holds until <= 44.0°C
+        val stillHot = ChargePolicyEngine.evaluate(
+            cfg,
+            ChargeTelemetryInput(
+                batteryPercent = 50,
+                temperatureC = 45.0f,
+                isPluggedIn = true,
+                previousAction = ChargeAction.EMERGENCY_THERMAL
+            )
+        )
+        assertEquals(ChargeAction.EMERGENCY_THERMAL, stillHot.action)
+    }
+
+    @Test
+    fun lowBatterySafetyFloorOverridesNonHardBypassWithHysteresis() {
+        val cfg = ChargePolicyConfig(
+            manualBypassEnabled = true,
+            bypassLowBatteryFloorEnabled = true,
+            bypassLowBatteryFloorPercent = 15
+        )
+        val low = ChargePolicyEngine.evaluate(
+            cfg,
+            ChargeTelemetryInput(batteryPercent = 15, temperatureC = 32f, isPluggedIn = true)
+        )
+        assertEquals(ChargeAction.LOW_BATTERY_SAFETY, low.action)
+        assertTrue(low.allowCharging)
+        assertFalse(low.enableBypass)
+
+        val recovering = ChargePolicyEngine.evaluate(
+            cfg,
+            ChargeTelemetryInput(
+                batteryPercent = 18,
+                temperatureC = 32f,
+                isPluggedIn = true,
+                previousAction = ChargeAction.LOW_BATTERY_SAFETY
+            )
+        )
+        assertEquals(ChargeAction.LOW_BATTERY_SAFETY, recovering.action)
+
+        val recovered = ChargePolicyEngine.evaluate(
+            cfg,
+            ChargeTelemetryInput(
+                batteryPercent = 20,
+                temperatureC = 32f,
+                isPluggedIn = true,
+                previousAction = ChargeAction.LOW_BATTERY_SAFETY
+            )
+        )
+        assertEquals(ChargeAction.BYPASS_MANUAL, recovered.action)
+    }
+
+    @Test
+    fun adaptiveSourceProfilesApplyWirelessAndUsbRules() {
+        val cfg = ChargePolicyConfig(
+            adaptiveSourceProfilesEnabled = true,
+            currentLimiterEnabled = true,
+            maxChargeCurrentMa = 2000,
+            wirelessThermalThresholdC = 42f
+        )
+
+        val wirelessOk = ChargePolicyEngine.evaluate(
+            cfg,
+            ChargeTelemetryInput(
+                batteryPercent = 50,
+                temperatureC = 41.0f,
+                isPluggedIn = true,
+                powerSource = PowerSource.WIRELESS
+            )
+        )
+        assertEquals(ChargeAction.NORMAL_CHARGE, wirelessOk.action)
+        assertEquals(2000, wirelessOk.targetCurrentMa)
+
+        val wirelessWarm = ChargePolicyEngine.evaluate(
+            cfg,
+            ChargeTelemetryInput(
+                batteryPercent = 50,
+                temperatureC = 42.5f,
+                isPluggedIn = true,
+                powerSource = PowerSource.WIRELESS
+            )
+        )
+        assertEquals(ChargeAction.BYPASS_THERMAL, wirelessWarm.action)
+
+        val usbNormal = ChargePolicyEngine.evaluate(
+            cfg,
+            ChargeTelemetryInput(
+                batteryPercent = 50,
+                temperatureC = 32f,
+                isPluggedIn = true,
+                powerSource = PowerSource.USB
+            )
+        )
+        assertNull(usbNormal.targetCurrentMa)
     }
 }

@@ -1,6 +1,7 @@
 package dev.shelt33r.fluxcharge.data
 
 import dev.shelt33r.fluxcharge.domain.ChargePolicyConfig
+import dev.shelt33r.fluxcharge.domain.PowerSource
 import java.util.Locale
 
 enum class AppLanguage(
@@ -57,6 +58,14 @@ data class FluxChargeSettings(
     val gamePackages: Set<String> = emptySet(),
     val thermalBypassEnabled: Boolean = false,
     val thermalBypassThresholdC: Float = 45f,
+    val bypassLowBatteryFloorEnabled: Boolean = true,
+    val bypassLowBatteryFloorPercent: Int = 15,
+
+    // Adaptive power source profiles (AC / USB / Wireless)
+    val adaptiveSourceProfilesEnabled: Boolean = false,
+
+    // Optional status notification when charging is restricted/bypassed
+    val policyNotificationEnabled: Boolean = false,
 
     // Current Limiter
     val currentLimiterEnabled: Boolean = false,
@@ -83,6 +92,9 @@ data class FluxChargeSettings(
         gamePackages = gamePackages,
         thermalBypassEnabled = thermalBypassEnabled,
         thermalBypassThresholdC = thermalBypassThresholdC,
+        bypassLowBatteryFloorEnabled = bypassLowBatteryFloorEnabled,
+        bypassLowBatteryFloorPercent = bypassLowBatteryFloorPercent,
+        adaptiveSourceProfilesEnabled = adaptiveSourceProfilesEnabled,
         currentLimiterEnabled = currentLimiterEnabled,
         maxChargeCurrentMa = maxChargeCurrentMa,
         smartAlarmSyncEnabled = smartAlarmSyncEnabled,
@@ -98,3 +110,17 @@ data class CycleHistoryEntry(
     val chargeFullMah: Int?,
     val peakTempC: Float
 )
+
+data class ChargingSessionEntry(
+    val startEpochMs: Long,
+    val endEpochMs: Long,
+    val startPercent: Int,
+    val endPercent: Int,
+    val peakWatts: Float,
+    val peakTempC: Float,
+    val thermalBypassTriggers: Int,
+    val powerSource: PowerSource = PowerSource.NONE
+) {
+    val durationMinutes: Long
+        get() = ((endEpochMs - startEpochMs).coerceAtLeast(0L)) / 60_000L
+}

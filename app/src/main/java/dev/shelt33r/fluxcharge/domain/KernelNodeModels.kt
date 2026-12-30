@@ -40,13 +40,22 @@ data class DetectedNodes(
         }
 
     val writableSwitchNodes: List<KernelNode>
-        get() = allNodes.filter {
-            it.writable && (
-                it.capability == NodeCapability.INPUT_SUSPEND ||
-                    it.capability == NodeCapability.CHARGE_SWITCH ||
-                    it.capability == NodeCapability.CHARGE_CONTROL_LIMIT
-                )
-        }
+        get() = allNodes
+            .filter {
+                it.writable && (
+                    it.capability == NodeCapability.INPUT_SUSPEND ||
+                        it.capability == NodeCapability.CHARGE_SWITCH ||
+                        it.capability == NodeCapability.CHARGE_CONTROL_LIMIT
+                    )
+            }
+            .sortedBy {
+                when (it.capability) {
+                    NodeCapability.INPUT_SUSPEND -> 0
+                    NodeCapability.CHARGE_SWITCH -> 1
+                    NodeCapability.CHARGE_CONTROL_LIMIT -> 2
+                    else -> 3
+                }
+            }
 
     val writableCurrentLimitNodes: List<KernelNode>
         get() = allNodes.filter {

@@ -5,8 +5,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+enum class PlugSource {
+    NONE,
+    AC,
+    USB,
+    WIRELESS
+}
 
 data class BatteryTelemetry(
     val levelPercent: Int = 0,
@@ -17,7 +25,8 @@ data class BatteryTelemetry(
     val isPluggedIn: Boolean = false,
     val isCharging: Boolean = false,
     val statusCode: Int = BatteryManager.BATTERY_STATUS_UNKNOWN,
-    val nextAlarmEpochMs: Long? = null
+    val nextAlarmEpochMs: Long? = null,
+    val plugSource: PlugSource = PlugSource.NONE
 )
 
 /**
@@ -29,15 +38,18 @@ class TelemetryNormalizer(
     private val emaAlpha: Float = 0.35f
 ) {
     private var isMicroAmpsScale: Boolean? = null
+    private var dischargingIsNegative: Boolean? = null
     private val currentWindow = ArrayDeque<Int>(windowSize)
     private var emaCurrentMa: Float? = null
     private var lastPluggedIn: Boolean? = null
     private var lastStatusCode: Int? = null
+    private var transientAfterPlugChange: Boolean = false
 
     @Synchronized
     fun normalizeVoltageMv(rawVoltage: Int): Int {
         if (rawVoltage == Int.MIN_VALUE || rawVoltage <= 0) return 0
-        return if (abs(rawVoltage) > 100_000) rawVoltage / 1_000 else rawVoltage
+        val mv = if (abs(rawVoltage) > 100_000) rawVoltage / 1_000 else rawVoltage
+        return if (mv in 2_500..10_000) mv else 0
     }
 
     @Synchronized
@@ -54,11 +66,16 @@ class TelemetryNormalizer(
             else -> return 0
         }
 
-        if (abs(effectiveRawCurrent) > 10_000 || (rawAverageCurrent != Int.MIN_VALUE && abs(rawAverageCurrent) > 10_000)) {
+        val detectedMicroAmps =
+            abs(effectiveRawCurrent) > 10_000 ||
+                (rawAverageCurrent != Int.MIN_VALUE && abs(rawAverageCurrent) > 10_000) ||
+                (isMicroAmpsScale == null && isUsbPlugged && abs(effectiveRawCurrent) > 3_000)
+
+        if (isMicroAmpsScale == null && detectedMicroAmps) {
             isMicroAmpsScale = true
-        } else if (isMicroAmpsScale == null && isUsbPlugged && abs(effectiveRawCurrent) > 3_000) {
-            // Standard USB 2.0/3.0 PC ports cannot source/sink > 3 A; values > 3000 are µA.
-            isMicroAmpsScale = true
+            // Drop any earlier readings that were interpreted under the wrong (mA) scale.
+            currentWindow.clear()
+            emaCurrentMa = null
         }
 
         val unitCorrectedMa = if (isMicroAmpsScale == true || abs(effectiveRawCurrent) > 10_000) {
@@ -67,17 +84,28 @@ class TelemetryNormalizer(
             effectiveRawCurrent
         }
 
+        if (!isPluggedIn && statusCode == BatteryManager.BATTERY_STATUS_DISCHARGING && unitCorrectedMa != 0) {
+            dischargingIsNegative = unitCorrectedMa < 0
+        }
+
+        val calibratedSignedMa = dischargingIsNegative?.let { negIsDischarge ->
+            if (negIsDischarge) unitCorrectedMa else -unitCorrectedMa
+        }
+
         val magMa = abs(unitCorrectedMa)
         return when (statusCode) {
-            BatteryManager.BATTERY_STATUS_CHARGING -> magMa
-            BatteryManager.BATTERY_STATUS_DISCHARGING,
-            BatteryManager.BATTERY_STATUS_NOT_CHARGING -> -magMa
+            BatteryManager.BATTERY_STATUS_CHARGING,
+            BatteryManager.BATTERY_STATUS_NOT_CHARGING -> {
+                calibratedSignedMa ?: if (statusCode == BatteryManager.BATTERY_STATUS_CHARGING) magMa else -magMa
+            }
+            BatteryManager.BATTERY_STATUS_DISCHARGING -> -magMa
             BatteryManager.BATTERY_STATUS_FULL -> when {
                 magMa < 50 -> 0
+                calibratedSignedMa != null -> calibratedSignedMa
                 isPluggedIn -> magMa
                 else -> -magMa
             }
-            else -> if (isPluggedIn) magMa else -magMa
+            else -> calibratedSignedMa ?: if (isPluggedIn) magMa else -magMa
         }
     }
 
@@ -85,19 +113,31 @@ class TelemetryNormalizer(
     fun smoothSample(
         sampleCurrentMa: Int,
         statusCode: Int,
-        isPluggedIn: Boolean
+        isPluggedIn: Boolean,
+        isUsbPlugged: Boolean = false
     ): Int {
+        var effectiveSample = sampleCurrentMa
         if (lastPluggedIn != isPluggedIn || lastStatusCode != statusCode) {
             currentWindow.clear()
             emaCurrentMa = null
+            transientAfterPlugChange = isPluggedIn
             lastPluggedIn = isPluggedIn
             lastStatusCode = statusCode
+        }
+
+        if (transientAfterPlugChange) {
+            transientAfterPlugChange = false
+            if (isUsbPlugged && abs(effectiveSample) > 3_500) {
+                effectiveSample = if (effectiveSample >= 0) 3_000 else -3_000
+            } else if (abs(effectiveSample) > 12_000) {
+                effectiveSample = if (effectiveSample >= 0) 12_000 else -12_000
+            }
         }
 
         if (currentWindow.size >= windowSize) {
             currentWindow.removeFirst()
         }
-        currentWindow.addLast(sampleCurrentMa)
+        currentWindow.addLast(effectiveSample)
 
         val sorted = currentWindow.sorted()
         val median = sorted[sorted.size / 2]
@@ -119,10 +159,12 @@ class TelemetryNormalizer(
     @Synchronized
     fun reset() {
         isMicroAmpsScale = null
+        dischargingIsNegative = null
         currentWindow.clear()
         emaCurrentMa = null
         lastPluggedIn = null
         lastStatusCode = null
+        transientAfterPlugChange = false
     }
 }
 
@@ -137,8 +179,8 @@ class BatteryTelemetryReader(private val context: Context) {
     private val normalizer = TelemetryNormalizer()
 
     @Synchronized
-    fun read(): BatteryTelemetry {
-        val intent = runCatching {
+    fun read(stickyIntent: Intent? = null): BatteryTelemetry {
+        val intent = stickyIntent ?: runCatching {
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         }.getOrNull()
 
@@ -153,13 +195,25 @@ class BatteryTelemetryReader(private val context: Context) {
         }
 
         val rawVoltage = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
-        val voltageMv = normalizer.normalizeVoltageMv(rawVoltage)
+        var voltageMv = normalizer.normalizeVoltageMv(rawVoltage)
+        if (voltageMv == 0) {
+            val sysfsRaw = readVoltageFromSysfs()
+            if (sysfsRaw != null) {
+                voltageMv = normalizer.normalizeVoltageMv(sysfsRaw)
+            }
+        }
         val tempTenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
         val temperatureC = tempTenths / 10f
 
         val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
         val isPluggedIn = plugged != 0
         val isUsbPlugged = (plugged and BatteryManager.BATTERY_PLUGGED_USB) != 0
+        val plugSource = when {
+            (plugged and BatteryManager.BATTERY_PLUGGED_WIRELESS) != 0 -> PlugSource.WIRELESS
+            (plugged and BatteryManager.BATTERY_PLUGGED_USB) != 0 -> PlugSource.USB
+            (plugged and BatteryManager.BATTERY_PLUGGED_AC) != 0 -> PlugSource.AC
+            else -> PlugSource.NONE
+        }
 
         val statusCode = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
             ?: BatteryManager.BATTERY_STATUS_UNKNOWN
@@ -183,7 +237,8 @@ class BatteryTelemetryReader(private val context: Context) {
         val smoothedCurrentMa = normalizer.smoothSample(
             sampleCurrentMa = normalizedMa,
             statusCode = statusCode,
-            isPluggedIn = isPluggedIn
+            isPluggedIn = isPluggedIn,
+            isUsbPlugged = isUsbPlugged
         )
         val powerWatts = normalizer.computePowerWatts(voltageMv, smoothedCurrentMa)
         val nextAlarm = runCatching { alarmManager?.nextAlarmClock?.triggerTime }.getOrNull()
@@ -197,7 +252,13 @@ class BatteryTelemetryReader(private val context: Context) {
             isPluggedIn = isPluggedIn,
             isCharging = isCharging,
             statusCode = statusCode,
-            nextAlarmEpochMs = nextAlarm
+            nextAlarmEpochMs = nextAlarm,
+            plugSource = plugSource
         )
     }
+
+    private fun readVoltageFromSysfs(): Int? = runCatching {
+        val f = File("/sys/class/power_supply/battery/voltage_now")
+        if (f.exists() && f.canRead()) f.readText().trim().toIntOrNull() else null
+    }.getOrNull()
 }

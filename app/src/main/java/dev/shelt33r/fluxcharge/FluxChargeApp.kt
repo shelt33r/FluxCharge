@@ -9,6 +9,7 @@ import com.topjohnwu.superuser.Shell
 import dev.shelt33r.fluxcharge.data.FluxChargePreferencesRepository
 import dev.shelt33r.fluxcharge.system.ChargeController
 import dev.shelt33r.fluxcharge.system.ForegroundAppTracker
+import dev.shelt33r.fluxcharge.system.KernelOriginalLimitsStore
 import dev.shelt33r.fluxcharge.system.PrivilegeManager
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +65,7 @@ class FluxChargeApp : Application() {
                 .setFlags(Shell.FLAG_MOUNT_MASTER)
                 .setTimeout(3)
         )
+        installCrashWatchdogHandler()
         val userUnlocked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             runCatching { getSystemService(UserManager::class.java)?.isUserUnlocked != false }.getOrDefault(true)
         } else {
@@ -79,6 +81,26 @@ class FluxChargeApp : Application() {
             runCatching { container.privilegeManager.refreshPrivileges() }
             runCatching { container.chargeController.scanNodesAndHealth() }
             runCatching { container.chargeController.startMonitoring() }
+        }
+    }
+
+    private fun installCrashWatchdogHandler() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val store = KernelOriginalLimitsStore(applicationContext)
+                if (store.isRestrictionActive()) {
+                    val voltage = store.loadVoltageLimit()
+                    val script = ChargeController.buildEmergencyResetScript(
+                        originalCurrentLimits = store.loadCurrentLimits(),
+                        originalVoltageLimitRaw = voltage?.second,
+                        voltageLimitNodePath = voltage?.first
+                    )
+                    Shell.cmd(script).exec()
+                    store.setRestrictionActive(false)
+                }
+            }
+            previous?.uncaughtException(thread, throwable)
         }
     }
 }

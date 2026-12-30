@@ -84,6 +84,9 @@ class KernelNodeParserTest {
     @Test
     fun validateCycleCountRejectsJunkAndScalesHundredths() {
         assertNull(KernelNodeParser.validateCycleCount(0, 90f, fromAndroidApi = false))
+        assertEquals(0, KernelNodeParser.validateCycleCount(0, 100f, fromAndroidApi = true))
+        assertNull(KernelNodeParser.validateCycleCount(65_535, 90f, fromAndroidApi = false))
+        assertNull(KernelNodeParser.validateCycleCount(65_534, 90f, fromAndroidApi = false))
         assertNull(KernelNodeParser.validateCycleCount(-5, 90f, fromAndroidApi = false))
         assertNull(KernelNodeParser.validateCycleCount(10, 88f, fromAndroidApi = false))
         assertEquals(10, KernelNodeParser.validateCycleCount(10, 99f, fromAndroidApi = false))
@@ -115,5 +118,29 @@ class KernelNodeParserTest {
         assertEquals("4200", KernelNodeParser.formatVoltageLimitForKernel(4200, "4400"))
         assertEquals("3900000", KernelNodeParser.formatVoltageLimitForKernel(3000, null))
         assertEquals("4450000", KernelNodeParser.formatVoltageLimitForKernel(5000, "4400000"))
+    }
+
+    @Test
+    fun detectMaxCurrentMaPrefersSavedOriginalsAndBatteryNodes() {
+        val base = KernelNodeParser.parseSysfsListing(
+            """
+            /sys/class/power_supply/battery/constant_charge_current_max
+            /sys/class/power_supply/battery/constant_charge_current
+            /sys/class/power_supply/usb/current_max
+            """.trimIndent()
+        )
+        val probed = base.allNodes.map {
+            when (it.name) {
+                "constant_charge_current_max" -> it.copy(writable = true, currentValue = "1500000")
+                "constant_charge_current" -> it.copy(writable = true, currentValue = "1500000")
+                else -> it.copy(writable = true, currentValue = "2000000")
+            }
+        }
+        val nodes = KernelNodeParser.rebuildWithProbedNodes(probed)
+        val originals = mapOf(
+            "/sys/class/power_supply/battery/constant_charge_current_max" to "3000000",
+            "/sys/class/power_supply/battery/constant_charge_current" to "2500000"
+        )
+        assertEquals(3000, KernelNodeParser.detectMaxCurrentMa(nodes, originals))
     }
 }

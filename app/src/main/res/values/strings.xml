@@ -178,7 +178,23 @@
     <string name="max_voltage_label">Max voltage: %1$d mV</string>
     <string name="warning_voltage_limit_unavailable">No writable voltage-limit node found on this device.</string>
     <string name="hint_unplug_to_edit_limit">Unplug the charger to change this limit.</string>
+    <string name="detected_max_current_label">Detected device max: %1$d mA</string>
     <string name="node_selected">Active</string>
     <string name="btn_verify_node">Verify switches (3s each)</string>
     <string name="nodes_verifying">Testing switches…</string>
+    <string name="action_emergency_thermal">Emergency thermal bypass</string>
+    <string name="action_low_battery_safety">Low-battery safety charge</string>
+    <string name="bypass_low_bat_title">Low-battery safety floor</string>
+    <string name="bypass_low_bat_desc">Temporarily pauses Bypass and recharges if battery drops too low on cable.</string>
+    <string name="bypass_low_bat_label">Floor threshold: %1$d%%</string>
+    <string name="adaptive_source_title">Adaptive source profiles</string>
+    <string name="adaptive_source_desc">Wireless: stricter 42°C thermal limit. USB PC: no redundant current cap.</string>
+    <string name="policy_notif_title">Policy status notification</string>
+    <string name="policy_notif_desc">Shows a silent notification with a quick Resume action while charging is restricted or bypassed.</string>
+    <string name="notif_channel_name">Charging policy status</string>
+    <string name="notif_policy_text">Tap Resume to restore normal charging immediately.</string>
+    <string name="notif_action_resume">Resume</string>
+    <string name="tile_state_unavailable">Root required</string>
+    <string name="section_charging_sessions">Charging sessions</string>
+    <string name="sessions_empty">No completed sessions yet (sessions ≥ 1 min are saved automatically on unplug).</string>
 </resources>
