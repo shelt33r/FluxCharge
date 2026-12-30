@@ -160,6 +160,12 @@ class ChargeController(
     @Volatile
     private var lastAppliedPluggedIn: Boolean? = null
 
+    @Volatile
+    private var lastRestrictionAppliedElapsedMs: Long = 0L
+
+    @Volatile
+    private var switchDropsPluggedState: Boolean = false
+
     private var pollingJob: Job? = null
 
     init {
@@ -227,7 +233,10 @@ class ChargeController(
                 try {
                     evaluateAndApplyNow(forceWrite = false, refreshTelemetry = true)
                     val settings = preferencesRepository.settingsFlow.first()
-                    effectivePluggedIn = _telemetry.value.isPluggedIn || settings.manualBypassEnabled
+                    val wasRestricted = lastAppliedDecision?.let { !it.allowCharging || it.enableBypass } == true
+                    effectivePluggedIn = _telemetry.value.isPluggedIn ||
+                        settings.manualBypassEnabled ||
+                        (wasRestricted && switchDropsPluggedState)
                     syncTrackerWithPowerState(settings, effectivePluggedIn)
                     updateBatteryReceiverSubscription(shouldListen = effectivePluggedIn || uiVisible)
                 } catch (e: CancellationException) {
@@ -331,10 +340,21 @@ class ChargeController(
             )
             _alarmSyncStatus.value = alarmStatus
 
-            // On devices like Mi Pad 5 (nabu), input_suspend=1 / charging_enabled=0 drops
-            // EXTRA_PLUGGED to 0; treating manual bypass as plugged-in prevents an infinite
-            // BYPASS_MANUAL -> NORMAL_CHARGE -> reconnect -> BYPASS_MANUAL loop.
-            val effectivePluggedIn = tel.isPluggedIn || settings.manualBypassEnabled
+            // On devices like Redmi Note 7 Pro (violet) and Mi Pad 5 (nabu), input_suspend=1 /
+            // charging_enabled=0 drops EXTRA_PLUGGED to 0. If that happens right after we apply a
+            // restriction, latch switchDropsPluggedState so Charge Limiter / Bypass does not
+            // oscillate on/off infinitely (PAUSE -> fake unplug -> NORMAL -> reconnect -> PAUSE).
+            val elapsedNow = SystemClock.elapsedRealtime()
+            val wasRestricted = lastAppliedDecision?.let { !it.allowCharging || it.enableBypass } == true
+            val justRestricted = wasRestricted &&
+                lastRestrictionAppliedElapsedMs > 0L &&
+                (elapsedNow - lastRestrictionAppliedElapsedMs) in 0L..RESTRICT_DISCONNECT_SUPPRESS_MS
+            if (!tel.isPluggedIn && justRestricted) {
+                switchDropsPluggedState = true
+            }
+            val effectivePluggedIn = tel.isPluggedIn ||
+                settings.manualBypassEnabled ||
+                (wasRestricted && switchDropsPluggedState)
             val powerSource = when (tel.plugSource) {
                 PlugSource.AC -> PowerSource.AC
                 PlugSource.USB -> PowerSource.USB
@@ -379,7 +399,6 @@ class ChargeController(
             val voltageChanged = voltageTargetMv != lastAppliedVoltageMv
             val pluggedChanged = effectivePluggedIn != lastAppliedPluggedIn
 
-            val elapsedNow = SystemClock.elapsedRealtime()
             val shouldDriftCheck = !forceWrite &&
                 decision == lastAppliedDecision &&
                 !switchChanged &&
@@ -570,6 +589,7 @@ class ChargeController(
         val isRestricted = decision.enableBypass || !decision.allowCharging
         originalsStore.setRestrictionActive(isRestricted)
         if (isRestricted) {
+            lastRestrictionAppliedElapsedMs = SystemClock.elapsedRealtime()
             val resetScript = buildEmergencyResetScript(
                 originalCurrentLimits = savedOriginalCurrentLimits,
                 originalVoltageLimitRaw = savedOriginalVoltageLimitRaw,
@@ -577,6 +597,8 @@ class ChargeController(
             )
             watchdogHeartbeat.ensureActive(resetScript)
         } else {
+            lastRestrictionAppliedElapsedMs = 0L
+            switchDropsPluggedState = false
             watchdogHeartbeat.disarm()
         }
 
@@ -623,6 +645,8 @@ class ChargeController(
             lastAppliedDecision = null
             lastAppliedVoltageMv = null
             lastAppliedPluggedIn = null
+            lastRestrictionAppliedElapsedMs = 0L
+            switchDropsPluggedState = false
             _activeDecision.value = ChargeDecision(
                 action = ChargeAction.NORMAL_CHARGE,
                 allowCharging = true,
@@ -710,6 +734,8 @@ class ChargeController(
                 result
             } finally {
                 lastAppliedDecision = null
+                lastRestrictionAppliedElapsedMs = 0L
+                switchDropsPluggedState = false
                 _isVerifyingNode.value = false
             }
         }
@@ -719,6 +745,7 @@ class ChargeController(
         private const val TELEMETRY_INTERVAL_MS = 2_000L
         private const val BACKGROUND_SCREEN_ON_INTERVAL_MS = 30_000L
         private const val DRIFT_CHECK_INTERVAL_MS = 60_000L
+        private const val RESTRICT_DISCONNECT_SUPPRESS_MS = 8_000L
 
         private val RESET_NODE_VALUES = listOf(
             "charging_enabled" to "1",
